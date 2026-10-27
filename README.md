@@ -14,24 +14,24 @@ Trois fichiers, produits par la branche `feat/ocr` d'[indecis](https://github.co
 | | Rôle | Taille |
 | --- | --- | --- |
 | `det/` | détecteur de lignes, 91 000 paramètres | 0,4 Mo |
-| `rec/` | reconnaisseur de lignes, 1 million de paramètres, 305 caractères | 4,3 Mo |
-| `lm.bin` | modèle de langue par caractères (6-grammes : français, anglais, tickets), facultatif | 65 Mo |
+| `rec/` | reconnaisseur de lignes, 1,1 million de paramètres, 680 caractères | 4,5 Mo |
+| `lm.bin` | modèle de langue par caractères (6-grammes : français, anglais, tickets, 39 autres langues), facultatif | 66 Mo |
 
 `make models` les rassemble dans `models/`, depuis les dossiers donnés par `DET`, `REC` et `LM` (par défaut, ceux des entraînements dans `~/.cache/indecis`). Sans `lm.bin`, la case « Modèle de langue » est désactivée.
 
 ## Fonctionnement
 
-La page décode l'image elle-même (tout format que lit le navigateur, dans son orientation EXIF) et n'envoie que ses niveaux de gris. Une page inclinée (jusqu'à 8°) est d'abord redressée, ses lignes encadrées ensuite selon sa pente sur l'image d'origine. Le détecteur trouve les lignes sur la page réduite à 1 024 pixels de grand côté, le reconnaisseur lit chacune à sa résolution d'origine, puis les lignes sont mises dans l'ordre de lecture (colonnes, puis blocs de haut en bas ; un tableau ou un ticket ligne par ligne) et regroupées en paragraphes, les mots coupés en fin de ligne recollés.
+La page décode l'image elle-même (tout format que lit le navigateur, dans son orientation EXIF) et n'envoie que ses niveaux de gris. Une page scannée de travers ou à l'envers est d'abord remise à l'endroit (le sens où le reconnaisseur lit le plus sûrement ses lignes les plus larges), une page inclinée (jusqu'à 8°) redressée ; ses lignes sont encadrées ensuite selon son sens et sa pente sur l'image d'origine. Le détecteur trouve les lignes sur la page réduite à 1 024 pixels de grand côté, le reconnaisseur lit chacune à sa résolution d'origine, puis les lignes sont mises dans l'ordre de lecture (colonnes, puis blocs de haut en bas ; un tableau ou un ticket ligne par ligne) et regroupées en paragraphes, les mots coupés en fin de ligne recollés.
 
 Chaque ligne porte une confiance : la plus faible probabilité parmi les caractères lus. Sur l'image, une ligne lue avec assurance est encadrée en bleu, une ligne hésitante en orange, une ligne incertaine en rouge ; un clic sur un cadre montre la ligne lue, un clic sur une ligne de la liste la montre sur l'image. Le modèle de langue relit les lignes dont un caractère est sous 90 % de confiance.
 
-Les taux d'erreur, comparés à ceux d'[Indra OCR](https://github.com/datalab-to/indra) sur les mêmes lignes, sont dans `docs/ocr.md` d'indecis : sur des PDF scientifiques, de 0,3 % (anglais) à 0,6 % (français) des caractères ; sur des tickets photographiés, 2,2 % ; sur des imprimés français anciens, 2,4 %.
+Les taux d'erreur, comparés à ceux d'[Indra OCR](https://github.com/datalab-to/indra) sur les mêmes lignes, sont dans `docs/ocr.md` d'indecis : sur des PDF scientifiques, de 0,3 % (anglais) à 0,6 % (français) des caractères ; sur des tickets photographiés, 1,8 % (Indra : 5,9 %) ; sur des imprimés français anciens, 2,6 % (Indra : 4,0 %) ; sur du texte photographié (enseignes, emballages, affiches), 9,7 % (Indra : 12,0 %). Le reconnaisseur lit 680 caractères : les alphabets latins d'une quarantaine de langues, vietnamien compris, le grec et le cyrillique.
 
 ## Version tout navigateur
 
 `make wasm` produit dans `dist/` la même page, avec la même lecture compilée en WebAssembly : l'image ne quitte pas le navigateur. `dist/` ne contient que des fichiers statiques, à servir avec n'importe quel serveur web.
 
-- Le détecteur et le reconnaisseur (5 Mo) sont téléchargés au premier chargement de la page ; le modèle de langue (65 Mo) seulement quand on coche sa case. Tous restent dans le cache du navigateur tant que leur version ne change pas. Ce cache demande https ou localhost, et le navigateur peut le refuser faute de place : les modèles sont alors téléchargés à chaque visite.
+- Le détecteur et le reconnaisseur (5 Mo) sont téléchargés au premier chargement de la page ; le modèle de langue (66 Mo) seulement quand on coche sa case. Tous restent dans le cache du navigateur tant que leur version ne change pas. Ce cache demande https ou localhost, et le navigateur peut le refuser faute de place : les modèles sont alors téléchargés à chaque visite.
 - Le calcul tourne dans un Web Worker, sur un seul cœur : le WebAssembly de Go n'a pas de threads.
 - Le panneau « Ce navigateur » indique si le calcul profite des instructions vectorielles du processeur, par WebAssembly SIMD (128 bits). Sans elles, la page charge un second module compilé sans SIMD, bien plus lent.
 

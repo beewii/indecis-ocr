@@ -271,7 +271,7 @@ function show(res, seconds, scaled) {
   stat(String(lines.length), "lignes");
   stat(chars.toLocaleString("fr-FR"), "caractères");
   stat(num(seconds, 1) + " s", "détection " + num(res.detect_seconds, 2) + " s · lecture " + num(res.read_seconds, 2) + " s" +
-    (res.lm ? " · avec modèle de langue" : "") + (res.angle ? " · page redressée de " + num(Math.abs(res.angle), 1) + "°" : ""));
+    (res.lm ? " · avec modèle de langue" : "") + (res.turns ? " · page tournée de " + res.turns * 90 + "°" : "") + (res.angle ? " · page redressée de " + num(Math.abs(res.angle), 1) + "°" : ""));
   const acts = el("div", "acts");
   const copy = el("button", "second", "Copier le texte");
   copy.onclick = async () => {

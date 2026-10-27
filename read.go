@@ -76,6 +76,7 @@ type result struct {
 	Paragraphs []string `json:"paragraphs"`
 	Text       string   `json:"text"`
 	Angle      float64  `json:"angle"` // the page's slant, in degrees, straightened before reading
+	Turns      int      `json:"turns"` // clockwise quarter turns that set the page upright
 	Detect     float64  `json:"detect_seconds"`
 	Read       float64  `json:"read_seconds"`
 	LM         bool     `json:"lm"`
@@ -87,8 +88,13 @@ type result struct {
 func (e *engine) read(page *image.Gray, useLM bool, progress func(done, total int)) result {
 	t0 := time.Now()
 	orig := page
+	// Upright first (a page scanned sideways or upside down), then level.
+	page, turns, boxes := ocr.Orient(e.det, e.rec, page)
+	upright := page
 	page, angle := ocr.Deskew(page)
-	boxes := e.det.Detect(page)
+	if angle != 0 {
+		boxes = e.det.Detect(page)
+	}
 	detect := time.Since(t0).Seconds()
 	rec := e.rec
 	if useLM && e.withLM != nil {
@@ -105,18 +111,30 @@ func (e *engine) read(page *image.Gray, useLM bool, progress func(done, total in
 			progress(i+1, len(boxes))
 		}
 	}
+	boxes, lines = ocr.Clean(boxes, lines)
 	res := result{
-		Width: orig.Rect.Dx(), Height: orig.Rect.Dy(), Angle: angle,
+		Width: orig.Rect.Dx(), Height: orig.Rect.Dy(), Angle: angle, Turns: turns,
 		Detect: detect, Read: time.Since(t1).Seconds(), LM: rec == e.withLM && e.withLM != nil,
 	}
 	// From the straightened page back to the image: turned back by the
-	// slant, about the centers of both (ocr.Rotate).
+	// slant, about the centers of both (ocr.Rotate), then by the quarter
+	// turns (ocr.RotateQuarter).
 	sin, cos := math.Sincos(angle * math.Pi / 180)
 	ncx, ncy := float64(page.Rect.Dx())/2, float64(page.Rect.Dy())/2
-	cx, cy := float64(res.Width)/2, float64(res.Height)/2
+	cx, cy := float64(upright.Rect.Dx())/2, float64(upright.Rect.Dy())/2
+	W, H := float64(res.Width), float64(res.Height)
 	back := func(x, y float64) (float64, float64) {
 		dx, dy := x-ncx, y-ncy
-		return cos*dx + sin*dy + cx, -sin*dx + cos*dy + cy
+		x, y = cos*dx+sin*dy+cx, -sin*dx+cos*dy+cy
+		switch turns {
+		case 1:
+			return y, H - x
+		case 2:
+			return W - x, H - y
+		case 3:
+			return W - y, x
+		}
+		return x, y
 	}
 	for i, l := range lines {
 		b := boxes[i]
