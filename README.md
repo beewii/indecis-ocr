@@ -37,11 +37,11 @@ Les taux d'erreur, comparés à ceux d'[Indra OCR](https://github.com/datalab-to
 
 Durées de lecture des images de `demo/` (Core Ultra 7 265U) :
 
-| Image | Lignes | Serveur | Chromium, SIMD |
-| --- | --- | --- | --- |
-| Article (1 241 × 1 754) | 62 | 0,3 s | 3,4 s |
-| Ticket photographié (1 108 × 1 478) | 8 | 0,2 s | 1,3 s |
-| Imprimé de 1910 (1 367 × 2 000) | 132 | 0,2 s | 7,1 s |
+| Image | Lignes | Serveur | Chromium, SIMD | Chromium, sans SIMD |
+| --- | --- | --- | --- | --- |
+| Article (1 241 × 1 754) | 62 | 0,3 s | 3,4 s | 24,9 s |
+| Ticket photographié (1 108 × 1 478) | 8 | 0,2 s | 1,3 s | 3,1 s |
+| Imprimé de 1910 (1 367 × 2 000) | 132 | 0,2 s | 7,1 s | 35,9 s |
 
 Le serveur lit en int8 et en parallèle sur tous les cœurs ; le navigateur, en int8 sur un cœur.
 
