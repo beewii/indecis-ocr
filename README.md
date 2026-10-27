@@ -21,7 +21,7 @@ Trois fichiers, produits par la branche `feat/ocr` d'[indecis](https://github.co
 
 ## Fonctionnement
 
-La page décode l'image elle-même (tout format que lit le navigateur, dans son orientation EXIF) et n'envoie que ses niveaux de gris. Le détecteur trouve les lignes sur la page réduite à 1 024 pixels de grand côté, le reconnaisseur lit chacune à sa résolution d'origine, puis les lignes sont mises dans l'ordre de lecture (colonnes, puis blocs de haut en bas ; un tableau ou un ticket ligne par ligne) et regroupées en paragraphes, les mots coupés en fin de ligne recollés.
+La page décode l'image elle-même (tout format que lit le navigateur, dans son orientation EXIF) et n'envoie que ses niveaux de gris. Une page inclinée (jusqu'à 8°) est d'abord redressée, ses lignes encadrées ensuite selon sa pente sur l'image d'origine. Le détecteur trouve les lignes sur la page réduite à 1 024 pixels de grand côté, le reconnaisseur lit chacune à sa résolution d'origine, puis les lignes sont mises dans l'ordre de lecture (colonnes, puis blocs de haut en bas ; un tableau ou un ticket ligne par ligne) et regroupées en paragraphes, les mots coupés en fin de ligne recollés.
 
 Chaque ligne porte une confiance : la plus faible probabilité parmi les caractères lus. Sur l'image, une ligne lue avec assurance est encadrée en bleu, une ligne hésitante en orange, une ligne incertaine en rouge ; un clic sur un cadre montre la ligne lue, un clic sur une ligne de la liste la montre sur l'image. Le modèle de langue relit les lignes dont un caractère est sous 90 % de confiance.
 

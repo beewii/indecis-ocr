@@ -7,6 +7,7 @@ package main
 import (
 	"fmt"
 	"image"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,7 +62,8 @@ func exists(path string) bool {
 
 // line is a read line, as the page shows it.
 type line struct {
-	Box        [4]float64 `json:"box"` // x0, y0, x1, y1 in image pixels
+	Box        [4]float64 `json:"box"`  // x0, y0, x1, y1 in image pixels, around quad
+	Quad       [8]float64 `json:"quad"` // its corners on the image, clockwise from the top left
 	Text       string     `json:"text"`
 	Confidence float32    `json:"confidence"`
 }
@@ -73,6 +75,7 @@ type result struct {
 	Lines      []line   `json:"lines"`
 	Paragraphs []string `json:"paragraphs"`
 	Text       string   `json:"text"`
+	Angle      float64  `json:"angle"` // the page's slant, in degrees, straightened before reading
 	Detect     float64  `json:"detect_seconds"`
 	Read       float64  `json:"read_seconds"`
 	LM         bool     `json:"lm"`
@@ -83,6 +86,8 @@ type result struct {
 // parallel.
 func (e *engine) read(page *image.Gray, useLM bool, progress func(done, total int)) result {
 	t0 := time.Now()
+	orig := page
+	page, angle := ocr.Deskew(page)
 	boxes := e.det.Detect(page)
 	detect := time.Since(t0).Seconds()
 	rec := e.rec
@@ -101,12 +106,26 @@ func (e *engine) read(page *image.Gray, useLM bool, progress func(done, total in
 		}
 	}
 	res := result{
-		Width: page.Rect.Dx(), Height: page.Rect.Dy(),
+		Width: orig.Rect.Dx(), Height: orig.Rect.Dy(), Angle: angle,
 		Detect: detect, Read: time.Since(t1).Seconds(), LM: rec == e.withLM && e.withLM != nil,
+	}
+	// From the straightened page back to the image: turned back by the
+	// slant, about the centers of both (ocr.Rotate).
+	sin, cos := math.Sincos(angle * math.Pi / 180)
+	ncx, ncy := float64(page.Rect.Dx())/2, float64(page.Rect.Dy())/2
+	cx, cy := float64(res.Width)/2, float64(res.Height)/2
+	back := func(x, y float64) (float64, float64) {
+		dx, dy := x-ncx, y-ncy
+		return cos*dx + sin*dy + cx, -sin*dx + cos*dy + cy
 	}
 	for i, l := range lines {
 		b := boxes[i]
-		res.Lines = append(res.Lines, line{Box: [4]float64{b.X0, b.Y0, b.X1, b.Y1}, Text: l.Text, Confidence: l.Confidence})
+		var q [8]float64
+		for k, c := range [4][2]float64{{b.X0, b.Y0}, {b.X1, b.Y0}, {b.X1, b.Y1}, {b.X0, b.Y1}} {
+			q[2*k], q[2*k+1] = back(c[0], c[1])
+		}
+		box := [4]float64{min(q[0], q[2], q[4], q[6]), min(q[1], q[3], q[5], q[7]), max(q[0], q[2], q[4], q[6]), max(q[1], q[3], q[5], q[7])}
+		res.Lines = append(res.Lines, line{Box: box, Quad: q, Text: l.Text, Confidence: l.Confidence})
 	}
 	res.Paragraphs = ocr.Paragraphs(boxes, lines)
 	res.Text = strings.Join(res.Paragraphs, "\n\n")

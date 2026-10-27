@@ -49,10 +49,10 @@
   .page { position: relative; border-radius: 8px; overflow: hidden; background: #fff; }
   .page img { display: block; width: 100%; height: auto; }
   .page svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .page rect { fill: rgba(106, 166, 255, .10); stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: pointer; }
-  .page rect.meh { fill: rgba(255, 176, 32, .16); stroke: var(--warn); }
-  .page rect.bad { fill: rgba(235, 80, 70, .18); stroke: var(--bad); }
-  .page rect.on { fill: rgba(106, 166, 255, .35); stroke-width: 3; }
+  .page polygon { fill: rgba(106, 166, 255, .10); stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: pointer; }
+  .page polygon.meh { fill: rgba(255, 176, 32, .16); stroke: var(--warn); }
+  .page polygon.bad { fill: rgba(235, 80, 70, .18); stroke: var(--bad); }
+  .page polygon.on { fill: rgba(106, 166, 255, .35); stroke-width: 3; }
   .page.nobox svg { display: none; }
   .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
   .chip { font: inherit; font-size: 14px; font-weight: 400; width: auto; display: inline-flex; gap: 6px; align-items: center;
@@ -271,7 +271,7 @@ function show(res, seconds, scaled) {
   stat(String(lines.length), "lignes");
   stat(chars.toLocaleString("fr-FR"), "caractères");
   stat(num(seconds, 1) + " s", "détection " + num(res.detect_seconds, 2) + " s · lecture " + num(res.read_seconds, 2) + " s" +
-    (res.lm ? " · avec modèle de langue" : ""));
+    (res.lm ? " · avec modèle de langue" : "") + (res.angle ? " · page redressée de " + num(Math.abs(res.angle), 1) + "°" : ""));
   const acts = el("div", "acts");
   const copy = el("button", "second", "Copier le texte");
   copy.onclick = async () => {
@@ -297,7 +297,7 @@ function show(res, seconds, scaled) {
   }
 
   const view = el("div", "view");
-  // The page with the boxes of its lines, in the coordinates read.
+  // The page with the outlines of its lines, slanted as the page is.
   const page = el("div", "page" + ($("boxes").checked ? "" : " nobox"));
   const img = el("img");
   img.src = URL.createObjectURL(file);
@@ -348,12 +348,9 @@ function show(res, seconds, scaled) {
     if (scroll === "page") rects[i].scrollIntoView({ block: "center", behavior: "smooth" });
   };
   lines.forEach((l, i) => {
-    const [x0, y0, x1, y1] = l.box;
-    const r = document.createElementNS(NS, "rect");
-    r.setAttribute("x", x0);
-    r.setAttribute("y", y0);
-    r.setAttribute("width", x1 - x0);
-    r.setAttribute("height", y1 - y0);
+    const q = l.quad;
+    const r = document.createElementNS(NS, "polygon");
+    r.setAttribute("points", [0, 2, 4, 6].map((k) => q[k] + "," + q[k + 1]).join(" "));
     r.setAttribute("class", level(l.confidence));
     const title = document.createElementNS(NS, "title");
     title.textContent = l.text + "\n(confiance " + Math.round(l.confidence * 100) + " %)";
