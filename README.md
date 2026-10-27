@@ -1,0 +1,63 @@
+# indecis-ocr
+
+Un démonstrateur de lecture de pages (OCR) : on dépose une image, une page scannée, une capture ou une photo, il en trouve les lignes, les encadre sur l'image, les lit et rend le texte en paragraphes. Tout tourne sur la machine, sur le processeur, en Go pur : l'image n'est envoyée nulle part et n'est pas conservée.
+
+```bash
+make run    # compile et démarre sur http://127.0.0.1:8074
+make serve  # la version tout navigateur, sur http://127.0.0.1:8076
+```
+
+## Les modèles
+
+Trois fichiers, produits par la branche `feat/ocr` d'[indecis](https://github.com/Bornholm/indecis) (voir `docs/ocr.md`) :
+
+| | Rôle | Taille |
+| --- | --- | --- |
+| `det/` | détecteur de lignes, 91 000 paramètres | 0,4 Mo |
+| `rec/` | reconnaisseur de lignes, 1 million de paramètres, 305 caractères | 4,3 Mo |
+| `lm.bin` | modèle de langue par caractères (6-grammes : français, anglais, tickets), facultatif | 65 Mo |
+
+`make models` les rassemble dans `models/`, depuis les dossiers donnés par `DET`, `REC` et `LM` (par défaut, ceux des entraînements dans `~/.cache/indecis`). Sans `lm.bin`, la case « Modèle de langue » est désactivée.
+
+## Fonctionnement
+
+La page décode l'image elle-même (tout format que lit le navigateur, dans son orientation EXIF) et n'envoie que ses niveaux de gris. Le détecteur trouve les lignes sur la page réduite à 1 024 pixels de grand côté, le reconnaisseur lit chacune à sa résolution d'origine, puis les lignes sont mises dans l'ordre de lecture (colonnes, puis blocs de haut en bas ; un tableau ou un ticket ligne par ligne) et regroupées en paragraphes, les mots coupés en fin de ligne recollés.
+
+Chaque ligne porte une confiance : la plus faible probabilité parmi les caractères lus. Sur l'image, une ligne lue avec assurance est encadrée en bleu, une ligne hésitante en orange, une ligne incertaine en rouge ; un clic sur un cadre montre la ligne lue, un clic sur une ligne de la liste la montre sur l'image. Le modèle de langue relit les lignes dont un caractère est sous 90 % de confiance.
+
+Les taux d'erreur, comparés à ceux d'[Indra OCR](https://github.com/datalab-to/indra) sur les mêmes lignes, sont dans `docs/ocr.md` d'indecis : sur des PDF scientifiques, de 0,3 % (anglais) à 0,6 % (français) des caractères ; sur des tickets photographiés, 2,2 % ; sur des imprimés français anciens, 2,4 %.
+
+## Version tout navigateur
+
+`make wasm` produit dans `dist/` la même page, avec la même lecture compilée en WebAssembly : l'image ne quitte pas le navigateur. `dist/` ne contient que des fichiers statiques, à servir avec n'importe quel serveur web.
+
+- Le détecteur et le reconnaisseur (5 Mo) sont téléchargés au premier chargement de la page ; le modèle de langue (65 Mo) seulement quand on coche sa case. Tous restent dans le cache du navigateur tant que leur version ne change pas. Ce cache demande https ou localhost, et le navigateur peut le refuser faute de place : les modèles sont alors téléchargés à chaque visite.
+- Le calcul tourne dans un Web Worker, sur un seul cœur : le WebAssembly de Go n'a pas de threads.
+- Le panneau « Ce navigateur » indique si le calcul profite des instructions vectorielles du processeur, par WebAssembly SIMD (128 bits). Sans elles, la page charge un second module compilé sans SIMD, bien plus lent.
+
+Durées de lecture des images de `demo/` (Core Ultra 7 265U) :
+
+| Image | Lignes | Serveur | Chromium, SIMD |
+| --- | --- | --- | --- |
+| Article (1 241 × 1 754) | 62 | 0,3 s | 3,4 s |
+| Ticket photographié (1 108 × 1 478) | 8 | 0,2 s | 1,3 s |
+| Imprimé de 1910 (1 367 × 2 000) | 132 | 0,2 s | 7,1 s |
+
+Le serveur lit en int8 et en parallèle sur tous les cœurs ; le navigateur, en int8 sur un cœur.
+
+## Limites
+
+- L'imprimé seulement : pas d'écriture manuscrite, pas de formules mathématiques, pas de texte vertical ni de page tournée.
+- Les écritures latines et grecque ; pas de cyrillique, d'arabe, d'écritures asiatiques.
+- Un tableau est lu ligne à ligne, sans sa structure en cellules.
+- La confiance repère les lignes douteuses, sans garantir les autres : un contrôle reste nécessaire pour un texte qui compte.
+
+## Images de démonstration
+
+- `article.jpg` : Michel Bartoli, « Du XIIIe au XXIe siècle, histoire de la biodiversité d'une petite forêt tarnaise, le bois de Gabor », *Carnets natures*, 2023, [hal-04376570](https://hal.science/hal-04376570), CC BY 4.0, première page de l'article rendue en niveaux de gris.
+- `ticket.jpg` : ticket du jeu de données [CORD](https://github.com/clovaai/cord) (Clova AI), CC BY 4.0, en niveaux de gris.
+- `brevets-1910.jpg` : page 9 de l'*Argus des brevets d'invention* (1910), du corpus [TNAH-2021-ArgusDesBrevets](https://github.com/PSL-Chartes-HTR-Students/TNAH-2021-ArgusDesBrevets) des élèves du master TNAH de l'École nationale des chartes, CC BY 4.0, réduite.
+
+## Licence
+
+MIT, comme indecis.

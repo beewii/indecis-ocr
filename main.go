@@ -1,0 +1,79 @@
+//go:build !js
+
+// Command indecis-ocr serves a page that reads the text of an image: the
+// lines found and boxed on it, their text, the paragraphs they make.
+// Everything runs on this machine, on CPU, in pure Go: the page decodes the
+// image and sends its pixels, which the server reads and forgets.
+//
+//	indecis-ocr -models models
+//
+// then open http://127.0.0.1:8074.
+package main
+
+import (
+	"embed"
+	"encoding/json"
+	"flag"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/bornholm/indecis/ocr"
+)
+
+//go:embed web
+var web embed.FS
+
+//go:embed demo
+var demo embed.FS
+
+func main() {
+	models := flag.String("models", "models", "folder holding det/, rec/ and lm.bin")
+	addr := flag.String("addr", "127.0.0.1:8074", "listen address")
+	flag.Parse()
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	start := time.Now()
+	e, err := load(*models, ocr.WithInt8())
+	if err != nil {
+		log.Error("loading the models", "error", err)
+		os.Exit(1)
+	}
+	log.Info("models loaded", "dir", *models, "language model", e.withLM != nil, "duration", time.Since(start).Round(time.Millisecond))
+
+	sem := make(chan struct{}, 2) // pages read at the same time
+	mux := http.NewServeMux()
+	page, _ := fs.Sub(web, "web")
+	mux.Handle("GET /", http.FileServerFS(page))
+	mux.Handle("GET /demo/", http.FileServerFS(demo))
+	mux.HandleFunc("POST /api/read", func(w http.ResponseWriter, r *http.Request) {
+		wd, _ := strconv.Atoi(r.URL.Query().Get("w"))
+		ht, _ := strconv.Atoi(r.URL.Query().Get("h"))
+		pix, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 60_000_000))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+			return
+		}
+		img, err := grayImage(pix, wd, ht)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		sem <- struct{}{}
+		res := e.read(img, r.URL.Query().Get("lm") != "0", nil)
+		<-sem
+		clear(pix)
+		log.Info("page read", "pixels", wd*ht, "lines", len(res.Lines), "detect s", res.Detect, "read s", res.Read)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(res)
+	})
+	log.Info("listening", "url", "http://"+*addr)
+	if err := http.ListenAndServe(*addr, mux); err != nil {
+		log.Error("serving", "error", err)
+		os.Exit(1)
+	}
+}
