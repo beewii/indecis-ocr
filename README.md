@@ -60,4 +60,8 @@ Le serveur lit en int8 et en parallèle sur tous les cœurs ; le navigateur, en 
 
 ## Licence
 
-MIT, comme indecis.
+Le code de ce démonstrateur est sous AGPL-3.0 (`LICENSE.md`) : qui le modifie et l'offre en service sur un réseau doit en donner les sources à ses utilisateurs. La bibliothèque indecis, à laquelle il est lié, est sous licence MIT, compatible.
+
+Les modèles (`det/`, `rec/`, `lm.bin`) sont diffusés sous [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) : les modèles qui en dérivent, réentraînés ou modifiés, doivent l'être sous la même licence. C'est aussi celle de Wikipédia, dont le texte a servi à entraîner le modèle de langue.
+
+Les images de `demo/` gardent leur licence d'origine (CC BY 4.0, voir plus haut).
