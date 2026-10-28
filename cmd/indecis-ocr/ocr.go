@@ -516,7 +516,8 @@ func runOCRPage(args []string) error {
 	det := fs.String("det", "", "line detector")
 	model := fs.String("model", "", "recognizer")
 	ro := recognizerFlags(fs, 0.5)
-	format := fs.String("format", "json", "json (lines with boxes), html (paragraphs) or text (paragraphs)")
+	format := fs.String("format", "json", "json (lines with boxes), html (paragraphs), text (paragraphs) or md (a Markdown document per file)")
+	out := fs.String("out", "", "with -format md: the folder where each file's Markdown (name.md) and its figures (name/) are written, instead of the Markdown on the standard output without figures")
 	deskew := fs.Bool("deskew", true, "straighten slanted pages first (boxes then refer to the straightened page)")
 	orient := fs.Bool("orient", true, "turn pages scanned sideways or upside down upright first (boxes then refer to the turned page)")
 	textLayer := fs.Bool("text-layer", true, "read the text layer of PDF pages that have a sound one instead of recognizing them")
@@ -547,6 +548,8 @@ func runOCRPage(args []string) error {
 		turns        int
 		angle        float64
 		source, note string
+		w, h         int          // the page's image, upright
+		figures      []ocr.Figure // a PDF page's pictures
 	}
 	recognize := func(page *image.Gray) result {
 		var res result
@@ -564,9 +567,15 @@ func runOCRPage(args []string) error {
 		}
 		res.boxes, res.lines = ocr.Clean(res.boxes, res.lines)
 		res.source = "ocr"
+		res.w, res.h = page.Rect.Dx(), page.Rect.Dy()
 		return res
 	}
+	var layouts []ocr.PageLayout
 	emit := func(path string, pageNum int, res result) {
+		if *format == "md" {
+			layouts = append(layouts, ocr.Layout(pageNum, res.w, res.h, res.boxes, res.lines, res.figures))
+			return
+		}
 		head := map[string]any{"image": path}
 		if pageNum > 0 {
 			head["page"] = pageNum
@@ -597,14 +606,14 @@ func runOCRPage(args []string) error {
 		}
 		enc.Encode(head)
 	}
-	for _, path := range fs.Args() {
+	readOne := func(path string) error {
 		if !strings.EqualFold(filepath.Ext(path), ".pdf") {
 			page, err := ocr.ReadImage(path)
 			if err != nil {
 				return err
 			}
 			emit(path, 0, recognize(page))
-			continue
+			return nil
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -638,9 +647,14 @@ func runOCRPage(args []string) error {
 				if layer.Trusted {
 					if page != nil {
 						res.boxes, res.lines = ocr.ReadLayerPage(layer, page, d, r)
+						res.w, res.h = page.Rect.Dx(), page.Rect.Dy()
 					} else {
-						res.boxes, res.lines = layer.Scaled(int(layer.Width*float64(*dpi)/72), int(layer.Height*float64(*dpi)/72))
+						res.w, res.h = int(layer.Width*float64(*dpi)/72), int(layer.Height*float64(*dpi)/72)
+						res.boxes, res.lines = layer.Scaled(res.w, res.h)
 						res.boxes, res.lines = ocr.Clean(res.boxes, res.lines)
+					}
+					if *format == "md" {
+						res.figures = layer.Figures(res.w, res.h, page)
 					}
 					res.turns, res.source = layer.Turns, "text"
 					emit(path, i+1, res)
@@ -654,8 +668,50 @@ func runOCRPage(args []string) error {
 			}
 			emit(path, i+1, res)
 		}
+		return nil
+	}
+	if *out != "" {
+		if err := os.MkdirAll(*out, 0o755); err != nil {
+			return err
+		}
+	}
+	for _, path := range fs.Args() {
+		layouts = layouts[:0]
+		if err := readOne(path); err != nil {
+			return err
+		}
+		if *format == "md" {
+			if err := writeMarkdown(path, layouts, *out, *mathLayer); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
+}
+
+// writeMarkdown writes the Markdown of the file at path, from its pages'
+// layouts: in dir as name.md, its figures in dir/name/; or with no dir on
+// the standard output, without its figures.
+func writeMarkdown(path string, layouts []ocr.PageLayout, dir string, withMath bool) error {
+	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	md, files := ocr.Markdown(layouts, ocr.MarkdownOptions{Math: withMath, Images: name})
+	if dir == "" {
+		if len(files) > 0 {
+			fmt.Fprintf(os.Stderr, "%s: %d figures left out (-out writes them)\n", path, len(files))
+		}
+		_, err := os.Stdout.WriteString(md)
+		return err
+	}
+	for _, f := range files {
+		p := filepath.Join(dir, filepath.FromSlash(f.Name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(p, f.Data, 0o644); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(filepath.Join(dir, name+".md"), []byte(md), 0o644)
 }
 
 // renderPDFPage renders page i (from 0) of a PDF file in grey with

@@ -26,6 +26,9 @@ type font struct {
 	scale     float64 // glyph units to ems (0.001, or a Type3 font matrix)
 	gidText   map[int]string
 	name      string // the base font's name, its subset tag left out
+	bold      bool   // its weight, slant and pitch, from its name and descriptor
+	italic    bool
+	mono      bool
 }
 
 type coreFont struct {
@@ -263,6 +266,7 @@ func (f *File) loadFont(o any) *font {
 			}
 		}
 		ft.metrics(f, desc, base)
+		ft.style(f, desc)
 		return ft
 	}
 	// Simple fonts.
@@ -383,6 +387,7 @@ func (f *File) loadFont(o any) *font {
 		}
 	}
 	ft.metrics(f, desc, core)
+	ft.style(f, desc)
 	if ft.typ == "Type3" {
 		if b := f.rect(d["FontBBox"]); b != nil && b[3] > b[1] {
 			m := f.array(d["FontMatrix"])
@@ -425,6 +430,52 @@ func (ft *font) metrics(f *File, desc Dict, base string) {
 	d, ok2 := f.num(desc["Descent"])
 	if ok1 && ok2 && a > 300 && a < 1500 && d <= 0 && d > -600 {
 		ft.ascent, ft.descent = a/1000, d/1000
+	}
+}
+
+// TeX's font names say their style in a prefix: cmbx10 is bold, cmti10
+// italic, cmtt10 typewriter (and the same in the EC and cm-super fonts).
+var (
+	texBold   = regexp.MustCompile(`^(cm|ec|tc|sf|lm)(bx|b|ssbx|ssdc)[a-z]*[0-9]`)
+	texItalic = regexp.MustCompile(`^(cm|ec|tc|sf|lm)(bx)?(ti|sl|it|ssi)[a-z]*[0-9]`)
+	texMono   = regexp.MustCompile(`^(cm|ec|tc|sf|lm)(tt|itt|sltt|tcsc)[0-9]`)
+	nameWord  = regexp.MustCompile(`[a-z]+`)
+)
+
+// style sets whether the font is bold, italic or monospaced, from its name
+// (Arial-BoldMT, MinionPro-It, NimbusRomNo9L-Medi, CMBX10) and its
+// descriptor's weight, flags and slant.
+func (ft *font) style(f *File, desc Dict) {
+	l := strings.ToLower(ft.name)
+	for _, w := range nameWord.FindAllString(l, -1) {
+		w = strings.TrimSuffix(w, "mt") // Arial-BoldMT
+		if strings.Contains(w, "bold") || strings.Contains(w, "black") || strings.Contains(w, "heavy") || w == "demi" || w == "medi" || w == "bd" || w == "semibd" || strings.HasSuffix(w, "bdit") {
+			ft.bold = true
+		}
+		if strings.Contains(w, "italic") || strings.Contains(w, "oblique") || strings.Contains(w, "slanted") || w == "it" || strings.HasSuffix(w, "ital") || strings.HasSuffix(w, "boldit") || strings.HasSuffix(w, "bdit") {
+			ft.italic = true
+		}
+	}
+	for _, m := range []string{"courier", "mono", "consola", "menlo", "inconsolata", "typewriter", "lucidaconsole", "fixedsys"} {
+		if strings.Contains(l, m) {
+			ft.mono = true
+		}
+	}
+	ft.bold = ft.bold || texBold.MatchString(l)
+	ft.italic = ft.italic || texItalic.MatchString(l)
+	ft.mono = ft.mono || texMono.MatchString(l)
+	if desc == nil {
+		return
+	}
+	if w, ok := f.num(desc["FontWeight"]); ok && w >= 600 {
+		ft.bold = true
+	}
+	if fl, ok := f.num(desc["Flags"]); ok {
+		ft.bold = ft.bold || int(fl)&(1<<18) != 0 // ForceBold
+		ft.italic = ft.italic || int(fl)&(1<<6) != 0
+	}
+	if a, ok := f.num(desc["ItalicAngle"]); ok && (a < -4 || a > 4) {
+		ft.italic = true
 	}
 }
 

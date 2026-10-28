@@ -52,9 +52,10 @@ type TextLayer struct {
 	Turns         int     // quarter turns (clockwise) of the page that set most of its text upright
 	Boxes         []Box   // the lines, in points on the page turned upright
 	Lines         []Line
-	Chars         int    // characters drawn, spaces excluded
-	Trusted       bool   // the layer passed the checks: it is the page's text
-	Reason        string // why it did not
+	Pictures      []Picture // the images it draws (see Figures)
+	Chars         int       // characters drawn, spaces excluded
+	Trusted       bool      // the layer passed the checks: it is the page's text
+	Reason        string    // why it did not
 	// OCRLayer: the text is drawn invisibly over a scan, by the OCR that
 	// made the file. Its lines are there, not trusted: TrustOCR uses them.
 	OCRLayer bool
@@ -77,11 +78,16 @@ func (p *PDF) TextLayer(i int) (*TextLayer, error) {
 	}
 	pg := p.pages[i]
 	w, h := pg.Size()
-	glyphs, rules := pg.Text()
+	glyphs, rules, images := pg.Content()
 	if !p.Math {
 		rules = nil
 	}
-	return layerLines(glyphs, rules, w, h, p.Math), nil
+	t := layerLines(glyphs, rules, w, h, p.Math)
+	for _, im := range images {
+		x0, y0, x1, y1 := turnBox(im.X0, im.Y0, im.X1, im.Y1, w, h, t.Turns)
+		t.Pictures = append(t.Pictures, Picture{Box: Box{x0, y0, x1, y1}, Key: im.Key, img: im})
+	}
+	return t, nil
 }
 
 // layerGlyph is a glyph in the frame of its line: u along the baseline, v
@@ -91,6 +97,8 @@ type layerGlyph struct {
 	u0, v0, u1, v1 float64
 	size           float64
 	space          bool
+	style          spanStyle
+	neutral        bool // a math font's: its style is the text's around it
 }
 
 type layerLine struct {
@@ -149,6 +157,9 @@ func layerLines(glyphs []pdf.Glyph, rules []pdf.Rule, w, h float64, formulas boo
 	var lines []*layerLine
 	var cur *layerLine
 	for _, g := range glyphs {
+		if b, ok := bullets[g.Text]; ok {
+			g.Text = b // a symbol font's bullet
+		}
 		if g.Invisible && !t.OCRLayer || !g.Space && (!g.Known || badText(g.Text) || privateUse(g.Text)) {
 			// Glyphs with no text are dropped: a math delimiter's pieces.
 			continue
@@ -161,7 +172,8 @@ func layerLines(glyphs []pdf.Glyph, rules []pdf.Rule, w, h float64, formulas boo
 		angle := int(math.Round(math.Atan2(dy, dx) * 180 / math.Pi))
 		// The glyph box in the frame of its baseline.
 		u0, v0, u1, v1 := frameBox(x0, y0, x1, y1, dx, dy)
-		lg := layerGlyph{text: g.Text, u0: u0, v0: v0, u1: u1, v1: v1, size: max(g.Size, 0.1), space: g.Space}
+		lg := layerGlyph{text: g.Text, u0: u0, v0: v0, u1: u1, v1: v1, size: max(g.Size, 0.1), space: g.Space,
+			style: spanStyle{g.Bold, g.Italic, g.Mono}, neutral: mathFont(g.Font) || strings.Contains(g.Text, "$")}
 		if cur != nil && cur.accepts(lg, angle) {
 			cur.add(lg)
 			continue
@@ -175,15 +187,19 @@ func layerLines(glyphs []pdf.Glyph, rules []pdf.Rule, w, h float64, formulas boo
 	}
 	lines = splitGutters(mergeLines(lines))
 	for _, l := range lines {
-		text := l.text()
+		l.dropCap()
+	}
+	for _, l := range lines {
+		text, style := l.text()
 		if strings.TrimSpace(text) == "" {
 			continue
 		}
 		if formulas {
 			text = joinFormulaWords(text)
 		}
+		style.check(text)
 		t.Boxes = append(t.Boxes, l.box())
-		t.Lines = append(t.Lines, Line{Text: text, Confidence: 1})
+		t.Lines = append(t.Lines, Line{Text: text, Confidence: 1, Style: style})
 	}
 	if formulas {
 		t.Boxes, t.Lines = joinFormulaRows(t.Boxes, t.Lines)
@@ -303,6 +319,39 @@ func (l *layerLine) add(g layerGlyph) {
 	l.size = max(l.size, g.size)
 }
 
+// dropCap gives a line that starts with a drop cap, a letter set over
+// several lines, the height and size of its text.
+func (l *layerLine) dropCap() {
+	ink := l.ink()
+	if len(ink) < 6 {
+		return
+	}
+	first := 0
+	for i, g := range ink {
+		if g.u0 < ink[first].u0 {
+			first = i
+		}
+	}
+	var sizes []float64
+	for i, g := range ink {
+		if i != first {
+			sizes = append(sizes, g.size)
+		}
+	}
+	sort.Float64s(sizes)
+	med := sizes[len(sizes)/2]
+	if ink[first].size < 1.8*med {
+		return
+	}
+	l.v0, l.v1 = math.Inf(1), math.Inf(-1)
+	for i, g := range ink {
+		if i != first && g.size >= 0.8*med {
+			l.v0, l.v1 = min(l.v0, g.v0), max(l.v1, g.v1)
+		}
+	}
+	l.size = med
+}
+
 // mergeLines joins the pieces of a line drawn apart (a page that draws
 // word by word, or a line's end after a footnote mark) along each baseline.
 func mergeLines(lines []*layerLine) []*layerLine {
@@ -350,13 +399,15 @@ func splitGutters(lines []*layerLine) []*layerLine {
 	var out []*layerLine
 	for i, l := range lines {
 		ink := l.ink()
-		word := medianWordGap(ink, l.size)
+		word := medianWordGap(ink)
 		start := 0
 		var pieces []*layerLine
 		for k := 1; k < len(ink); k++ {
 			a, b := ink[k-1], ink[k]
 			gap := b.u0 - a.u1
-			if gap < gutterEm*l.size || gap < 2*word {
+			// In the size of the glyphs either side: a drop cap's would
+			// hide the gutter of the line it starts.
+			if gap < gutterEm*max(a.size, b.size) || gap < 2*word {
 				continue
 			}
 			c, w := (a.u1+b.u0)/2, gap/4
@@ -395,10 +446,10 @@ func (l *layerLine) ink() []layerGlyph {
 	return gs
 }
 
-func medianWordGap(ink []layerGlyph, size float64) float64 {
+func medianWordGap(ink []layerGlyph) float64 {
 	var gaps []float64
 	for k := 1; k < len(ink); k++ {
-		if gap := ink[k].u0 - ink[k-1].u1; gap > spaceGap*size {
+		if gap := ink[k].u0 - ink[k-1].u1; gap > spaceGap*min(ink[k].size, ink[k-1].size) {
 			gaps = append(gaps, gap)
 		}
 	}
@@ -445,7 +496,9 @@ func (l *layerLine) box() Box {
 // separate words: the text layers of TeX and others draw no spaces.
 const spaceGap = 0.15
 
-func (l *layerLine) text() string {
+// text is the line's text, and its style: the size of most of its
+// characters and its spans of bold, italic and monospaced text.
+func (l *layerLine) text() (string, *Style) {
 	type token struct {
 		text   string
 		u1     float64
@@ -473,16 +526,41 @@ func (l *layerLine) text() string {
 		space = false
 	}
 	var sb strings.Builder
+	var spans []Span
+	sizes := map[float64]int{}
 	for i, t := range toks {
+		sep := ""
 		if i > 0 {
 			p := toks[i-1]
 			if t.spaced || t.g.u0-p.u1 > spaceGap*min(p.size, t.size) || strings.HasSuffix(p.text, "$") && strings.HasPrefix(t.text, "$") {
-				sb.WriteByte(' ')
+				sep = " "
 			}
 		}
-		sb.WriteString(t.text)
+		sb.WriteString(sep + t.text)
+		if !t.g.neutral {
+			sizes[math.Round(t.size*10)/10] += len(t.text)
+		}
+		st, n := t.g.style, len(spans)
+		if t.g.neutral {
+			st = spanStyle{}
+		}
+		if n > 0 && (spans[n-1].spanStyle == st || t.g.neutral) {
+			spans[n-1].Text += sep + t.text
+		} else {
+			spans = append(spans, Span{Text: sep + t.text, spanStyle: st})
+		}
 	}
-	return NormalizeText(Compose(expandLigatures(sb.String())))
+	style := &Style{}
+	for s, n := range sizes {
+		if n > sizes[style.Size] || n == sizes[style.Size] && s > style.Size {
+			style.Size = s
+		}
+	}
+	for i := range spans {
+		spans[i].Text = collapseSpaces(textReplacer.Replace(Compose(expandLigatures(spans[i].Text))))
+	}
+	style.Spans = spans
+	return NormalizeText(Compose(expandLigatures(sb.String()))), style
 }
 
 var combining = map[string]rune{

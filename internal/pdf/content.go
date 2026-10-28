@@ -19,6 +19,8 @@ type Glyph struct {
 	Name           string  // the glyph's name, in a simple font (parenleftbig)
 	OX, OY         float64 // the glyph's origin on its baseline, on the page as shown
 	Advance        float64 // how far along the baseline the glyph moves, in points
+	Bold, Italic   bool    // the font's style (bold too when drawn filled and stroked)
+	Mono           bool    // a monospaced font
 }
 
 // A Rule is a filled rectangle or a stroked straight line, as the page
@@ -66,6 +68,7 @@ type interp struct {
 	depth   int
 	ops     int
 	rules   []Rule
+	images  []Image
 	subs    [][][2]float64 // the current path's subpaths, points on the page as shown
 	curved  bool           // the current path has curves
 }
@@ -92,10 +95,17 @@ func (p *Page) Glyphs() []Glyph {
 // Text returns the page's glyphs, as Glyphs, and the rules it draws: thin
 // filled rectangles and straight stroked lines, at most maxRuleWidth thick.
 func (p *Page) Text() ([]Glyph, []Rule) {
+	g, r, _ := p.Content()
+	return g, r
+}
+
+// Content returns the page's glyphs and rules, as Text, and the images it
+// draws (inline images left out).
+func (p *Page) Content() ([]Glyph, []Rule, []Image) {
 	in := &interp{p: p, fonts: map[any]*font{}}
 	in.gs = gstate{ctm: identity, scale: 1, lineW: 1}
 	in.run(p.contents(), p.resources)
-	return in.glyphs, in.rules
+	return in.glyphs, in.rules, in.images
 }
 
 // maxRuleWidth is the thickest rule kept, in points.
@@ -237,10 +247,12 @@ func (in *interp) run(data []byte, res Dict) {
 		case "Do":
 			if len(args) >= 1 && in.depth < 12 {
 				name, _ := args[0].(Name)
-				if s, ok := f.Resolve(f.dict(res["XObject"])[name]).(*Stream); ok && f.name(s.Dict["Subtype"]) == "Form" {
+				entry := f.dict(res["XObject"])[name]
+				if s, ok := f.Resolve(entry).(*Stream); ok && f.name(s.Dict["Subtype"]) == "Form" {
 					in.form(s, res)
 				} else if ok && f.name(s.Dict["Subtype"]) == "Image" {
 					in.imageRule()
+					in.image(s, entry)
 				}
 			}
 		case "BMC":
@@ -453,6 +465,7 @@ func (in *interp) show(s String) {
 		text := g.text
 		gl := Glyph{
 			Text: text, Known: g.known, Invisible: invisible,
+			Bold: ft.bold || gs.render == 2 || gs.render == 6, Italic: ft.italic, Mono: ft.mono,
 			X0: min(xs[0], xs[1], xs[2], xs[3]), X1: max(xs[0], xs[1], xs[2], xs[3]),
 			Y0: min(ys[0], ys[1], ys[2], ys[3]), Y1: max(ys[0], ys[1], ys[2], ys[3]),
 			Dx: dx, Dy: dy, Size: math.Hypot(ux-ox, uy-oy),

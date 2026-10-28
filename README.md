@@ -6,6 +6,7 @@ Reads printed pages, PDFs and text lines in pure Go, on CPU, in a server as in a
 make cli
 bin/indecis-ocr page -det det -model rec page.png        # a page: its lines, in reading order
 bin/indecis-ocr page -det det -model rec -math doc.pdf   # each page of a PDF, formulas as LaTeX
+bin/indecis-ocr page -det det -model rec -format md -out out doc.pdf  # out/doc.md, its figures in out/doc/
 ```
 
 ```go
@@ -21,12 +22,12 @@ On [Omni Parse Bench](https://github.com/datalab-to/omni_parse_bench)'s text tes
 
 | Path | Role |
 | --- | --- |
-| `ocr` | pages and lines read: detection, recognition, orientation, reading order, paragraphs, PDF text layers and their formulas, metrics, training |
+| `ocr` | pages and lines read: detection, recognition, orientation, reading order, paragraphs, PDF text layers and their formulas, Markdown, metrics, training |
 | `internal/linerec` | line recognizer, forward, backward and CTC written by hand |
 | `internal/linedet` | line detector |
 | `internal/convnet` | convolutions shared by both |
 | `internal/charlm` | character language model, for the uncertain lines |
-| `internal/pdf` | PDF reader with no dependency: objects, filters, encryption, fonts, glyphs and rules of a page |
+| `internal/pdf` | PDF reader with no dependency: objects, filters, encryption, fonts, glyphs, rules and images of a page |
 | `cmd/indecis-ocr` | command line |
 | `demo` | web demo, server and WebAssembly ([demo/README.md](demo/README.md)) |
 | `tools/ocrsynth` (separate module) | synthetic lines and pages, line sets from PDFs and public datasets |

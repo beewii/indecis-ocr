@@ -1689,7 +1689,11 @@ func joinFormulaRows(boxes []Box, lines []Line) ([]Box, []Line) {
 				text += " " + t
 			}
 		}
-		outB, outL = append(outB, b), append(outL, Line{Text: text, Confidence: 1})
+		var style *Style
+		if st := lines[i].Style; st != nil {
+			style = &Style{Size: st.Size}
+		}
+		outB, outL = append(outB, b), append(outL, Line{Text: text, Confidence: 1, Style: style})
 		i = j - 1
 	}
 	return outB, outL
