@@ -85,7 +85,7 @@ type result struct {
 // read finds and reads the lines of a page, progress receiving the lines
 // read so far and their total. Without progress, the lines are read in
 // parallel.
-func (e *engine) read(page *image.Gray, useLM bool, progress func(done, total int)) result {
+func (e *engine) read(page *image.Gray, useLM, orient bool, progress func(done, total int)) result {
 	t0 := time.Now()
 	orig := page
 	// Upright first (a page scanned sideways or upside down), then level.
@@ -93,10 +93,15 @@ func (e *engine) read(page *image.Gray, useLM bool, progress func(done, total in
 	if useLM && e.withLM != nil {
 		rec = e.withLM
 	}
-	page, turns, boxes, lines := ocr.Orient(e.det, rec, page)
+	var boxes []ocr.Box
+	var lines []ocr.Line
+	turns := 0
+	if orient {
+		page, turns, boxes, lines = ocr.Orient(e.det, rec, page)
+	}
 	upright := page
 	page, angle := ocr.Deskew(page)
-	if angle != 0 {
+	if boxes == nil || angle != 0 {
 		boxes, lines = e.det.Detect(page), nil
 	}
 	detect := time.Since(t0).Seconds()

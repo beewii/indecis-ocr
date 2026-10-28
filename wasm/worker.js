@@ -103,9 +103,9 @@ self.onmessage = async ({ data: m }) => {
     }
     return;
   }
-  const { id, width, height, gray, lm } = m;
+  const { id, width, height, gray, lm, orient } = m;
   try {
-    const json = await self.lire(width, height, new Uint8Array(gray), lm,
+    const json = await self.lire(width, height, new Uint8Array(gray), lm, orient,
       (done, total) => post({ type: "work", id, done, total }));
     post({ type: "result", id, result: JSON.parse(json) });
   } catch (e) {

@@ -45,12 +45,12 @@ func main() {
 		})
 	}))
 	self.Set("lire", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		if len(args) != 5 {
+		if len(args) != 6 {
 			return promise(func() (any, error) {
 				return nil, fmt.Errorf("la page et le module ne sont pas de la même version : rechargez la page")
 			})
 		}
-		w, h, data, useLM, progress := args[0].Int(), args[1].Int(), args[2], args[3].Bool(), args[4]
+		w, h, data, useLM, orient, progress := args[0].Int(), args[1].Int(), args[2], args[3].Bool(), args[4].Bool(), args[5]
 		return promise(func() (any, error) {
 			pix := make([]byte, data.Length())
 			js.CopyBytesToGo(pix, data)
@@ -58,7 +58,7 @@ func main() {
 			if err != nil {
 				return nil, err
 			}
-			res := e.read(img, useLM, func(done, total int) {
+			res := e.read(img, useLM, orient, func(done, total int) {
 				if progress.Type() == js.TypeFunction {
 					progress.Invoke(done, total)
 				}
