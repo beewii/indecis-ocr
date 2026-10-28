@@ -81,6 +81,20 @@
   .spin { width: 18px; height: 18px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: s 1s linear infinite; }
   @keyframes s { to { transform: rotate(360deg); } }
   .error { color: var(--bad); }
+  div.md { font-size: 15px; line-height: 1.55; }
+  div.md > :first-child { margin-top: 0; }
+  div.md h1, div.md h2, div.md h3, div.md h4, div.md h5, div.md h6 { margin: 18px 0 8px; line-height: 1.25; }
+  div.md h1 { font-size: 24px; } div.md h2 { font-size: 20px; } div.md h3 { font-size: 17px; } div.md h4, div.md h5, div.md h6 { font-size: 15px; }
+  div.md p { margin: 0 0 10px; word-break: break-word; }
+  div.md ul, div.md ol { margin: 0 0 10px; padding-left: 24px; }
+  div.md img { max-width: 100%; background: #fff; border-radius: 4px; }
+  div.md a { color: var(--accent); word-break: break-all; }
+  div.md code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; background: #232837; padding: 1px 4px; border-radius: 4px; }
+  div.md pre { background: #0b0d12; padding: 10px; border-radius: 6px; overflow: auto; }
+  div.md pre code { background: none; padding: 0; }
+  div.md .katex-display { overflow-x: auto; overflow-y: hidden; }
+  pre.src { margin: 0; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
+  .subtabs { display: flex; gap: 6px; margin-bottom: 10px; }
   dl.hw { margin: 10px 0 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; font-size: 14px; }
   dl.hw dt { color: var(--dim); }
   dl.hw dd { margin: 0; }
@@ -121,6 +135,7 @@
       </div>
     </section>
     <button id="go" disabled>Lire la page</button>
+    <button id="whole" class="second" style="width: 100%" hidden disabled>Tout le document en Markdown</button>
     <section>
       <h2>2. Réglages</h2>
       <label class="check"><input type="checkbox" id="lm"><span>Modèle de langue<br>
@@ -154,6 +169,7 @@ const MAX_PIXELS = 25e6; // larger images are scaled down before reading
 const PDF_DPI = 200; // resolution PDF pages are rendered at
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
 const KATEX = "https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/";
+const MARKED = "https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/";
 let pdfDoc = null, pdfBytes = null, shown = null; // the open PDF, its bytes, the image last read (a PDF page rendered)
 let file = null, worker = null, modelReady = !LOCAL, lmLoaded = !LOCAL, nextId = 0, busy = false;
 const pending = new Map(); // worker requests by id
@@ -168,6 +184,7 @@ const mb = (n) => Math.round(n / 2 ** 20);
 const num = (x, d) => x.toFixed(d).replace(".", ",");
 const level = (c) => (c >= 0.9 ? "" : c >= 0.5 ? "meh" : "bad");
 const canRead = () => modelReady && !busy && !$("lm").disabled;
+const setButtons = () => { $("go").disabled = $("whole").disabled = !file || !canRead(); };
 
 // The language model is on by default with the server; in the browser,
 // it is a download of its own, made when the box is ticked.
@@ -201,9 +218,10 @@ let choosing = 0; // the latest choice: an earlier one still opening its PDF giv
 async function choose(f, run) {
   const me = ++choosing;
   file = null; // nothing to read until the file is open
-  $("go").disabled = true;
+  $("go").disabled = $("whole").disabled = true;
   pdfDoc = pdfBytes = null;
   $("pagerow").hidden = true;
+  $("whole").hidden = true;
   $("fname").textContent = f.name;
   $("fhint").textContent = Math.max(1, Math.round(f.size / 1024)) + " ko · cliquer pour en choisir un autre";
   if (isPDF(f)) {
@@ -220,6 +238,7 @@ async function choose(f, run) {
       $("pageno").value = 1;
       $("pages").textContent = pdfDoc.numPages;
       $("pagerow").hidden = pdfDoc.numPages < 2;
+      $("whole").hidden = pdfDoc.numPages < 2;
     } catch (e) {
       if (me === choosing) $("out").replaceChildren(el("div", "error", "PDF illisible : " + e.message));
       return;
@@ -227,7 +246,7 @@ async function choose(f, run) {
   }
   if (me !== choosing) return;
   file = f;
-  $("go").disabled = !file || !canRead();
+  setButtons();
   if (run && canRead()) readPage();
 }
 
@@ -348,51 +367,272 @@ function readLocal(img, useLM, orient, progress, pdf, page, math) {
   });
 }
 
-async function readPage() {
-  if (!file || !canRead()) return;
-  busy = true;
-  $("go").disabled = true;
-  const out = $("out");
-  const status = el("span", null, pdfDoc ? "Rendu de la page…" : "Décodage de l'image…");
+// toMarkdown writes pages read (their layouts, in order) as one Markdown
+// document: { markdown, files: [{ name, data (base64) }] }.
+async function toMarkdown(pages, math) {
+  const request = JSON.stringify({ pages, math });
+  if (LOCAL) {
+    return new Promise((resolve, reject) => {
+      const id = ++nextId;
+      pending.set(id, { resolve, reject });
+      worker.postMessage({ type: "markdown", id, request });
+    });
+  }
+  const r = await fetch("/api/markdown", { method: "POST", body: request });
+  if (!r.ok) throw new Error((await r.text()) || r.statusText);
+  return r.json();
+}
+
+// readOne reads page n of the open PDF (0: the image), reporting how it
+// goes in status and bar.
+async function readOne(n, status, bar) {
+  const rendered = pdfDoc ? await pdfPage(n) : null;
+  const blob = rendered ? rendered.blob : file;
+  const img = await grayPixels(blob);
+  // What the coordinates of the JSON output are measured against.
+  const frame = pdfDoc ? { file: file.name, page: n, pixels_per_point: Math.round(rendered.k * img.scale * 1e4) / 1e4 }
+    : { file: file.name, scale: img.scale };
+  status.textContent = "Recherche et lecture des lignes…";
+  const useLM = $("lm").checked && lmLoaded;
+  const orient = $("orient").checked;
+  const pdf = pdfDoc ? pdfBytes : null;
+  const math = $("math").checked && !!pdf;
+  const scale = img.scale;
+  const res = LOCAL
+    ? await readLocal(img, useLM, orient, (done, total) => {
+      bar.hidden = false;
+      bar.value = done / total;
+      status.textContent = "Lecture des lignes… " + done + " / " + total;
+    }, pdf, n - 1, math)
+    : await readServer(img, useLM, orient, pdf, n - 1, math);
+  return { res, blob, frame, scaled: scale < 1 };
+}
+
+// working shows a spinner in out, and returns its status line and bar.
+function working(text) {
+  const status = el("span", null, text);
   const bar = el("progress");
   bar.max = 1;
   bar.value = 0;
   bar.hidden = true;
   const spin = el("div", "busy");
   spin.append(el("div", "spin"), status);
-  out.replaceChildren(spin, bar);
+  $("out").replaceChildren(spin, bar);
+  return { status, bar };
+}
+
+async function readPage() {
+  if (!file || !canRead()) return;
+  busy = true;
+  $("go").disabled = $("whole").disabled = true;
+  const { status, bar } = working(pdfDoc ? "Rendu de la page…" : "Décodage de l'image…");
   const t0 = performance.now();
   try {
     const n = pdfDoc ? Math.min(pdfDoc.numPages, Math.max(1, Number($("pageno").value) || 1)) : 0;
-    const rendered = pdfDoc ? await pdfPage(n) : null;
-    shown = rendered ? rendered.blob : file;
-    const img = await grayPixels(shown);
-    // What the coordinates of the JSON output are measured against.
-    const frame = pdfDoc ? { file: file.name, page: n, pixels_per_point: Math.round(rendered.k * img.scale * 1e4) / 1e4 }
-      : { file: file.name, scale: img.scale };
-    status.textContent = "Recherche et lecture des lignes…";
-    const useLM = $("lm").checked && lmLoaded;
-    const orient = $("orient").checked;
-    const pdf = pdfDoc ? pdfBytes : null;
-    const math = $("math").checked && !!pdf;
-    const res = LOCAL
-      ? await readLocal(img, useLM, orient, (done, total) => {
-        bar.hidden = false;
-        bar.value = done / total;
-        status.textContent = "Lecture des lignes… " + done + " / " + total;
-      }, pdf, n - 1, math)
-      : await readServer(img, useLM, orient, pdf, n - 1, math);
-    if (res.math) {
-      status.textContent = "Chargement de KaTeX…";
-      await loadKatex().catch(() => {}); // without it, the formulas show as LaTeX
-    }
-    show(res, (performance.now() - t0) / 1000, img.scale < 1, frame);
+    const { res, blob, frame, scaled } = await readOne(n, status, bar);
+    shown = blob;
+    status.textContent = "Mise en forme…";
+    const doc = await toMarkdown([res.layout], res.math).catch((e) => ({ error: e.message }));
+    await loadLibs(res.math);
+    show(res, (performance.now() - t0) / 1000, scaled, frame, doc);
   } catch (e) {
-    out.replaceChildren(el("div", "error", "Échec : " + e.message));
+    $("out").replaceChildren(el("div", "error", "Échec : " + e.message));
   } finally {
     busy = false;
-    $("go").disabled = !file || !canRead();
+    setButtons();
   }
+}
+$("whole").addEventListener("click", readAll);
+
+// readAll reads every page of the open PDF and shows the document in
+// Markdown.
+async function readAll() {
+  if (!file || !pdfDoc || !canRead()) return;
+  busy = true;
+  $("go").disabled = $("whole").disabled = true;
+  const { status, bar } = working("Rendu de la page 1…");
+  const t0 = performance.now();
+  try {
+    const pages = [];
+    let math = false, lines = 0;
+    for (let n = 1; n <= pdfDoc.numPages; n++) {
+      const st = { set textContent(t) { status.textContent = "Page " + n + " sur " + pdfDoc.numPages + " · " + t; } };
+      st.textContent = "rendu…";
+      const { res } = await readOne(n, st, el("progress"));
+      pages.push(res.layout);
+      math ||= res.math;
+      lines += (res.lines || []).length;
+      bar.hidden = false;
+      bar.value = n / pdfDoc.numPages;
+    }
+    status.textContent = "Mise en forme…";
+    const doc = await toMarkdown(pages, math);
+    await loadLibs(math);
+    showDocument(doc, pages.length, lines, (performance.now() - t0) / 1000, math);
+  } catch (e) {
+    $("out").replaceChildren(el("div", "error", "Échec : " + e.message));
+  } finally {
+    busy = false;
+    setButtons();
+  }
+}
+
+// loadLibs loads what shows the Markdown (marked) and the formulas (KaTeX).
+async function loadLibs(math) {
+  await Promise.all([loadMarked().catch(() => {}), math ? loadKatex().catch(() => {}) : null]);
+}
+
+let markedLoading = null;
+function loadMarked() {
+  markedLoading ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = MARKED + "marked.min.js";
+    s.onload = () => resolve(window.marked);
+    s.onerror = () => { markedLoading = null; reject(new Error("marked n'a pas pu être chargé")); };
+    document.head.append(s);
+  });
+  return markedLoading;
+}
+
+const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const imageType = (name) => (/\.png$/i.test(name) ? "image/png" : "image/jpeg");
+
+// markdownView shows a Markdown document: rendered (its formulas set by
+// KaTeX, its figures from files), or its source.
+function markdownView(doc, math) {
+  const box = el("div");
+  if (doc.error) {
+    box.append(el("div", "error", "Mise en forme impossible : " + doc.error));
+    return box;
+  }
+  const tRender = el("button", "chip on", "Rendu");
+  const tSource = el("button", "chip", "Source");
+  const bar = el("div", "subtabs");
+  bar.append(tRender, tSource);
+  const rendered = el("div", "md");
+  const source = el("pre", "src", doc.markdown);
+  source.hidden = true;
+  tRender.onclick = () => { tRender.classList.add("on"); tSource.classList.remove("on"); rendered.hidden = false; source.hidden = true; };
+  tSource.onclick = () => { tSource.classList.add("on"); tRender.classList.remove("on"); rendered.hidden = true; source.hidden = false; };
+  const urls = new Map((doc.files || []).map((f) => [f.name, URL.createObjectURL(new Blob([fromBase64(f.data)], { type: imageType(f.name) }))]));
+  if (window.marked) {
+    // The formulas are set aside from marked, which would read their _
+    // and * as emphasis, then set by KaTeX.
+    const tex = [];
+    const md = doc.markdown.replace(/(?<!\\)\$\$([\s\S]+?)\$\$|(?<!\\)\$([^$\n]+?)\$/g, (_, d, i) => {
+      tex.push(d != null ? [d, true] : [i, false]);
+      return "MATHXX" + (tex.length - 1) + "XX";
+    });
+    let html = window.marked.parse(math ? md : doc.markdown);
+    html = html.replace(/MATHXX(\d+)XX/g, (_, k) => {
+      const [t, display] = tex[k];
+      if (!window.katex) return (display ? "$$" : "$") + t.replace(/</g, "&lt;") + (display ? "$$" : "$");
+      return window.katex.renderToString(t, { displayMode: display, throwOnError: false });
+    });
+    html = html.replace(/src="([^"]+)"/g, (m, src) => (urls.has(src) ? 'src="' + urls.get(src) + '"' : m));
+    rendered.innerHTML = html;
+  } else {
+    rendered.append(el("p", "note", "marked n'a pas pu être chargé : voici la source."));
+    rendered.append(el("pre", "src", doc.markdown));
+  }
+  box.append(bar, rendered, source);
+  return box;
+}
+
+// saveMarkdown saves the document: name.md alone, or with its figures in
+// name.zip (name.md and images/).
+function saveMarkdown(doc, name) {
+  const md = new TextEncoder().encode(doc.markdown);
+  const a = el("a");
+  if (!doc.files || !doc.files.length) {
+    a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown;charset=utf-8" }));
+    a.download = name + ".md";
+  } else {
+    const files = [{ name: name + ".md", data: md }, ...doc.files.map((f) => ({ name: f.name, data: fromBase64(f.data) }))];
+    a.href = URL.createObjectURL(zip(files));
+    a.download = name + ".zip";
+  }
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// zip makes a ZIP archive of files ({ name, data }), stored without
+// compression: the figures are compressed images already.
+const crcTable = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function zip(files) {
+  const crc32 = (d) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < d.length; i++) c = crcTable[(c ^ d[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const parts = [], central = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = new TextEncoder().encode(f.name);
+    const crc = crc32(f.data);
+    const head = (sig, extra) => {
+      const b = new DataView(new ArrayBuffer(extra));
+      b.setUint32(0, sig, true);
+      return b;
+    };
+    const local = head(0x04034b50, 30);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true); // names in UTF-8
+    local.setUint16(12, 33, true); // 1 January 1980
+    local.setUint32(14, crc, true);
+    local.setUint32(18, f.data.length, true);
+    local.setUint32(22, f.data.length, true);
+    local.setUint16(26, name.length, true);
+    const dir = head(0x02014b50, 46);
+    dir.setUint16(4, 20, true);
+    dir.setUint16(6, 20, true);
+    dir.setUint16(8, 0x0800, true);
+    dir.setUint16(14, 33, true);
+    dir.setUint32(16, crc, true);
+    dir.setUint32(20, f.data.length, true);
+    dir.setUint32(24, f.data.length, true);
+    dir.setUint16(28, name.length, true);
+    dir.setUint32(42, offset, true);
+    parts.push(local, name, f.data);
+    central.push(dir, name);
+    offset += 30 + name.length + f.data.length;
+  }
+  const size = central.reduce((n, p) => n + p.byteLength, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, size, true);
+  end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end], { type: "application/zip" });
+}
+
+// showDocument shows a whole PDF in Markdown.
+function showDocument(doc, pages, lines, seconds, math) {
+  const out = $("out");
+  const sum = el("div", "summary");
+  const stat = (big, label) => {
+    const d = el("div");
+    d.append(el("div", "big", big), el("p", "note", label));
+    sum.append(d);
+  };
+  stat(String(pages), "pages");
+  stat(String(lines), "lignes");
+  stat(String((doc.files || []).length), "figures");
+  stat(num(seconds, 1) + " s", "lecture et mise en forme" + (math ? " · formules en LaTeX" : ""));
+  const acts = el("div", "acts");
+  const name = file.name.replace(/\.[^.]+$/, "");
+  const dl = el("button", "second", doc.files && doc.files.length ? "Télécharger .zip" : "Télécharger .md");
+  dl.onclick = () => saveMarkdown(doc, name);
+  acts.append(dl);
+  sum.append(acts);
+  const pane = el("div", "text");
+  pane.append(markdownView(doc, math));
+  out.replaceChildren(sum, el("p", "note", "Titres, listes, gras et italique viennent des polices de la couche texte (ou, sur une image, de la hauteur des lignes) ; les en-têtes et pieds de page répétés sont retirés, les figures extraites du PDF."), pane);
 }
 
 // --- showing the result ---
@@ -418,7 +658,7 @@ function asJSON(res, frame) {
   };
 }
 
-function show(res, seconds, scaled, frame) {
+function show(res, seconds, scaled, frame, doc) {
   const out = $("out");
   out.replaceChildren();
   const lines = res.lines || [];
@@ -462,6 +702,11 @@ function show(res, seconds, scaled, frame) {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   acts.append(copy, dl, dlJSON);
+  if (doc && !doc.error) {
+    const dlMD = el("button", "second", doc.files && doc.files.length ? "Télécharger .zip" : "Télécharger .md");
+    dlMD.onclick = () => saveMarkdown(doc, file.name.replace(/\.[^.]+$/, "") + (frame.page ? "-p" + frame.page : ""));
+    acts.append(dlMD);
+  }
   sum.append(acts);
   out.append(sum);
   if (scaled) out.append(el("p", "note", "Image réduite à " + res.width + " × " + res.height + " pixels pour la lecture."));
@@ -496,7 +741,8 @@ function show(res, seconds, scaled, frame) {
     tLines.append(u);
   }
   const tJSON = el("button", "chip", "JSON");
-  tabs.append(tText, tLines, tJSON);
+  const tMD = el("button", "chip", "Markdown");
+  tabs.append(tText, tMD, tLines, tJSON);
   const text = el("div", "text");
   for (const p of res.paragraphs) text.append(withMath(el("p"), p, res.math));
   const list = el("div", "text");
@@ -506,6 +752,9 @@ function show(res, seconds, scaled, frame) {
   const code = el("div", "text");
   code.hidden = true;
   code.append(el("pre", "json", json));
+  const mdPane = el("div", "text");
+  mdPane.hidden = true;
+  if (doc) mdPane.append(markdownView(doc, res.math));
   const legend = el("div", "legend");
   for (const [color, label] of [["var(--accent)", "lecture sûre"], ["var(--warn)", "hésitante"], ["var(--bad)", "incertaine"]]) {
     const s = el("span");
@@ -514,13 +763,14 @@ function show(res, seconds, scaled, frame) {
     s.append(b, label);
     legend.append(s);
   }
-  const panes = [[tText, text], [tLines, list], [tJSON, code]];
+  const panes = [[tText, text], [tMD, mdPane], [tLines, list], [tJSON, code]];
   const showPane = (pane) => panes.forEach(([t, p]) => { t.classList.toggle("on", p === pane); p.hidden = p !== pane; });
   const showLines = () => showPane(list);
   tText.onclick = () => showPane(text);
   tLines.onclick = showLines;
   tJSON.onclick = () => showPane(code);
-  right.append(tabs, text, list, code, legend);
+  tMD.onclick = () => showPane(mdPane);
+  right.append(tabs, text, mdPane, list, code, legend);
 
   const rects = [], items = [];
   const select = (i, scroll) => {
@@ -582,7 +832,7 @@ function startLocal() {
         $("lm").checked = false;
         $("lm").disabled = true;
       }
-      $("go").disabled = !file || !canRead();
+      setButtons();
     } else if (m.type === "lm") {
       if (m.error) {
         $("mstatus").replaceChildren(el("span", "error", "Échec du chargement du modèle de langue : " + m.error));
@@ -592,7 +842,7 @@ function startLocal() {
         $("mstatus").textContent = "Modèle de langue prêt en " + num(m.seconds, 1) + " s" + (m.fromCache ? ", lu dans le cache du navigateur." : ".");
       }
       $("lm").disabled = false;
-      $("go").disabled = !file || !canRead();
+      setButtons();
     } else if (m.type === "error") {
       $("mstatus").replaceChildren(el("span", "error", "Échec du chargement : " + m.message));
     } else if (m.type === "work") {
@@ -610,7 +860,7 @@ function startLocal() {
 // meanwhile, the worker being busy with it.
 function loadLM() {
   $("lm").disabled = true;
-  $("go").disabled = true;
+  $("go").disabled = $("whole").disabled = true;
   const bar = el("progress");
   bar.max = 1;
   bar.value = 0;

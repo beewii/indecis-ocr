@@ -85,6 +85,17 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(res)
 	})
+	mux.HandleFunc("POST /api/markdown", func(w http.ResponseWriter, r *http.Request) {
+		var req markdownRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 400_000_000)).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		doc := markdown(req.Pages, req.Math)
+		log.Info("markdown written", "pages", len(req.Pages), "bytes", len(doc.Markdown), "figures", len(doc.Files))
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(doc)
+	})
 	log.Info("listening", "url", "http://"+*addr)
 	if err := http.ListenAndServe(*addr, mux); err != nil {
 		log.Error("serving", "error", err)

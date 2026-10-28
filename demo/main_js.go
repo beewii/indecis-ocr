@@ -16,8 +16,8 @@ import (
 	"syscall/js"
 	"time"
 
-	"github.com/bornholm/indecis"
 	"github.com/beewii/indecis-ocr/ocr"
+	"github.com/bornholm/indecis"
 )
 
 const modelsDir = "/models"
@@ -71,6 +71,19 @@ func main() {
 				}
 			})
 			b, err := json.Marshal(res)
+			return string(b), err
+		})
+	}))
+	// markdown writes pages read (the JSON of a markdownRequest) as one
+	// Markdown document, given as the JSON of a document.
+	self.Set("markdown", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		req := args[0].String()
+		return promise(func() (any, error) {
+			var r markdownRequest
+			if err := json.Unmarshal([]byte(req), &r); err != nil {
+				return nil, err
+			}
+			b, err := json.Marshal(markdown(r.Pages, r.Math))
 			return string(b), err
 		})
 	}))

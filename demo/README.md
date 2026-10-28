@@ -29,6 +29,8 @@ Avec la case « Formules mathématiques », les formules de la couche texte sont
 
 Chaque ligne porte une confiance : la plus faible probabilité parmi les caractères lus. Sur l'image, une ligne lue avec assurance est encadrée en bleu, une ligne hésitante en orange, une ligne incertaine en rouge ; un clic sur un cadre montre la ligne lue, un clic sur une ligne de la liste la montre sur l'image. Le modèle de langue relit les lignes dont un caractère est sous 90 % de confiance.
 
+L'onglet « Markdown » montre la page mise en forme, rendue (avec [marked](https://marked.js.org/), chargé à la demande depuis cdnjs) ou en source : titres, listes, gras, italique et code d'après les polices de la couche texte, formules en LaTeX, figures extraites du PDF à leur place dans l'ordre de lecture. Le bouton « Tout le document en Markdown » lit toutes les pages d'un PDF et les met en forme ensemble : les en-têtes et pieds de page répétés et les numéros de page sont retirés, un paragraphe coupé par une page ou une note de bas de page est recollé. « Télécharger .zip » enregistre le document (`nom.md`) et ses figures (`images/`), « Télécharger .md » le document seul quand il n'a pas de figure.
+
 L'onglet « JSON » montre la lecture telle que « Télécharger .json » l'enregistre :
 
 ```json
@@ -71,7 +73,8 @@ Le serveur lit en int8 et en parallèle sur tous les cœurs ; le navigateur, en 
 - L'imprimé seulement : pas d'écriture manuscrite, pas de texte vertical ni de page tournée.
 - Les formules mathématiques seulement dans la couche texte d'un PDF né numérique, pas sur une image. Les matrices et les `cases` dont les lignes portent du texte sont mal reconstruites.
 - Les écritures latines et grecque ; pas de cyrillique, d'arabe, d'écritures asiatiques.
-- Un tableau est lu ligne à ligne, sans sa structure en cellules.
+- Un tableau est lu ligne à ligne, sans sa structure en cellules, en Markdown comme en texte.
+- Les figures dessinées en vectoriel (graphiques, schémas) ne sont pas extraites : leurs étiquettes sont lues comme du texte. Sur une image ou un scan, sans polices, les titres ne viennent que de la hauteur des lignes, sans gras ni italique.
 - La confiance repère les lignes douteuses, sans garantir les autres : un contrôle reste nécessaire pour un texte qui compte.
 
 ## Documents de démonstration

@@ -83,6 +83,10 @@ type result struct {
 	Source     string   `json:"source"`         // "text": the PDF's text layer; "ocr": read from the image
 	Note       string   `json:"note,omitempty"` // why a PDF page was read from its image
 	Math       bool     `json:"math"`           // the text layer's formulas written as LaTeX, between $
+	// The page laid out for Markdown (see markdown): its lines in reading
+	// order with their styles, its figures, in the pixels of the page
+	// straightened.
+	Layout ocr.PageLayout `json:"layout"`
 }
 
 // read finds and reads the lines of a page, progress receiving the lines
@@ -139,7 +143,16 @@ func (e *engine) read(page *image.Gray, pdf []byte, index int, useLM, orient, us
 		Source: "ocr", Note: note,
 	}
 	res.place(page, upright, boxes, lines)
+	res.Layout = ocr.Layout(pageNumber(pdf, index), page.Rect.Dx(), page.Rect.Dy(), boxes, lines, nil)
 	return res
+}
+
+// pageNumber is the number of a PDF's page from 1, 0 for an image.
+func pageNumber(pdf []byte, index int) int {
+	if pdf == nil {
+		return 0
+	}
+	return index + 1
 }
 
 // readLayer reads a PDF page from its text layer, page being its image.
@@ -169,6 +182,8 @@ func (e *engine) readLayer(page *image.Gray, pdf []byte, index int, rec *ocr.Rec
 		Read: time.Since(t0).Seconds(), LM: rec == e.withLM && e.withLM != nil, Source: "text", Math: useMath,
 	}
 	res.place(upright, upright, boxes, lines)
+	w, h := upright.Rect.Dx(), upright.Rect.Dy()
+	res.Layout = ocr.Layout(index+1, w, h, boxes, lines, layer.Figures(w, h, upright))
 	return res, "", true
 }
 
@@ -235,4 +250,23 @@ func grayImage(pix []byte, w, h int) (*image.Gray, error) {
 		return nil, fmt.Errorf("image trop grande (%d×%d) : 60 mégapixels au plus", w, h)
 	}
 	return &image.Gray{Pix: pix, Stride: w, Rect: image.Rect(0, 0, w, h)}, nil
+}
+
+// document is a document in Markdown and the files of its figures.
+type document struct {
+	Markdown string     `json:"markdown"`
+	Files    []ocr.File `json:"files"`
+}
+
+// markdown writes pages read (their layouts, in order) as one Markdown
+// document, its figures in images/.
+func markdown(pages []ocr.PageLayout, withMath bool) document {
+	md, files := ocr.Markdown(pages, ocr.MarkdownOptions{Math: withMath, Images: "images"})
+	return document{Markdown: md, Files: files}
+}
+
+// markdownRequest is what the page sends for markdown.
+type markdownRequest struct {
+	Pages []ocr.PageLayout `json:"pages"`
+	Math  bool             `json:"math"`
 }

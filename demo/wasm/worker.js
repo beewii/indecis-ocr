@@ -103,6 +103,14 @@ self.onmessage = async ({ data: m }) => {
     }
     return;
   }
+  if (m.type === "markdown") {
+    try {
+      post({ type: "result", id: m.id, result: JSON.parse(await self.markdown(m.request)) });
+    } catch (e) {
+      post({ type: "result", id: m.id, error: e.message });
+    }
+    return;
+  }
   const { id, width, height, gray, lm, orient, pdf, page, math } = m;
   try {
     const json = await self.lire(width, height, new Uint8Array(gray), lm, orient,
