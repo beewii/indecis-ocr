@@ -53,6 +53,7 @@ type TextLayer struct {
 	Boxes         []Box   // the lines, in points on the page turned upright
 	Lines         []Line
 	Pictures      []Picture // the images it draws (see Figures)
+	Rules         []Box     // the rules it draws (thin rectangles, straight strokes), in points on the page turned upright
 	Chars         int       // characters drawn, spaces excluded
 	Trusted       bool      // the layer passed the checks: it is the page's text
 	Reason        string    // why it did not
@@ -79,10 +80,11 @@ func (p *PDF) TextLayer(i int) (*TextLayer, error) {
 	pg := p.pages[i]
 	w, h := pg.Size()
 	glyphs, rules, images := pg.Content()
-	if !p.Math {
-		rules = nil
-	}
 	t := layerLines(glyphs, rules, w, h, p.Math)
+	for _, r := range rules {
+		x0, y0, x1, y1 := turnBox(r.X0, r.Y0, r.X1, r.Y1, w, h, t.Turns)
+		t.Rules = append(t.Rules, Box{x0, y0, x1, y1})
+	}
 	for _, im := range images {
 		x0, y0, x1, y1 := turnBox(im.X0, im.Y0, im.X1, im.Y1, w, h, t.Turns)
 		t.Pictures = append(t.Pictures, Picture{Box: Box{x0, y0, x1, y1}, Key: im.Key, img: im})
@@ -186,6 +188,9 @@ func layerLines(glyphs []pdf.Glyph, rules []pdf.Rule, w, h float64, formulas boo
 		lines = append(lines, cur)
 	}
 	lines = splitGutters(mergeLines(lines))
+	if t.Turns == 0 {
+		lines = splitAtFrames(lines, rules)
+	}
 	for _, l := range lines {
 		l.dropCap()
 	}
@@ -434,6 +439,90 @@ func splitGutters(lines []*layerLine) []*layerLine {
 	return out
 }
 
+// splitAtFrames cuts lines at a table's edge, a gap in a line where rules
+// across, one above it and one below, both end, and where a rule down
+// crosses them. A table set in one column
+// of two draws its rows close to the other column's lines, nearer than
+// the gutters splitGutters finds (its cells' gaps are wide too).
+func splitAtFrames(lines []*layerLine, rules []pdf.Rule) []*layerLine {
+	var bs []Box
+	for _, r := range rules {
+		bs = append(bs, Box{r.X0, r.Y0, r.X1, r.Y1})
+	}
+	var wide, tall []Box
+	for _, r := range joinRules(bs, 1) {
+		switch {
+		case r.X1-r.X0 >= 4*(r.Y1-r.Y0):
+			wide = append(wide, r)
+		case r.Y1-r.Y0 >= 4*(r.X1-r.X0):
+			tall = append(tall, r)
+		}
+	}
+	if len(wide) < 2 && len(tall) == 0 {
+		return lines
+	}
+	var out []*layerLine
+	for _, l := range lines {
+		if l.angle != 0 {
+			out = append(out, l)
+			continue
+		}
+		ink := l.ink()
+		start := 0
+		var pieces []*layerLine
+		for k := 1; k < len(ink); k++ {
+			a, b := ink[k-1], ink[k]
+			gap := b.u0 - a.u1
+			if !(gap >= 0.5*l.size && frameEdge(wide, a.u1, b.u0, l.v0, l.v1, l.size) || gap >= 0.25*l.size && crossed(tall, a.u1, b.u0, l.v0, l.v1, l.size)) {
+				continue
+			}
+			pieces = append(pieces, l.piece(ink[start:k]))
+			start = k
+		}
+		if start == 0 {
+			out = append(out, l)
+			continue
+		}
+		out = append(out, append(pieces, l.piece(ink[start:]))...)
+	}
+	return out
+}
+
+// crossed reports a rule down through the gap x0..x1 of a line (v0..v1): a
+// table's cells, which its lines must not join.
+func crossed(rules []Box, x0, x1, v0, v1, size float64) bool {
+	for _, r := range rules {
+		x := (r.X0 + r.X1) / 2
+		if x >= x0-0.1*size && x <= x1+0.1*size && r.Y0 <= v0+0.3*size && r.Y1 >= v1-0.3*size {
+			return true
+		}
+	}
+	return false
+}
+
+// frameEdge reports rules across, at least 10 ems long, that end within
+// the gap x0..x1: one above the line (v0..v1) and one below, or one just
+// above or below it.
+func frameEdge(rules []Box, x0, x1, v0, v1, size float64) bool {
+	above, below := false, false
+	for _, r := range rules {
+		if r.X1-r.X0 < 10*size {
+			continue
+		}
+		ends := r.X1 >= x0-0.2*size && r.X1 <= x1+0.2*size || r.X0 >= x0-0.2*size && r.X0 <= x1+0.2*size
+		if !ends {
+			continue
+		}
+		above = above || r.Y1 <= v0+0.2*size
+		below = below || r.Y0 >= v1-0.2*size
+		// A caption just over the table, a note just under it.
+		if r.Y0 >= v1-0.2*size && r.Y0 <= v1+2.5*size || r.Y1 <= v0+0.2*size && r.Y1 >= v0-2.5*size {
+			return true
+		}
+	}
+	return above && below
+}
+
 // ink is the line's glyphs other than spaces, with the spaces that follow
 // each kept in its piece by piece.
 func (l *layerLine) ink() []layerGlyph {
@@ -607,6 +696,17 @@ func (t *TextLayer) Scaled(w, h int) ([]Box, []Line) {
 	}
 	lines := append([]Line(nil), t.Lines...)
 	return boxes, lines
+}
+
+// ScaledRules returns the layer's rules in the pixels of an image of the
+// page turned upright, w×h pixels.
+func (t *TextLayer) ScaledRules(w, h int) []Box {
+	sx, sy := float64(w)/t.Width, float64(h)/t.Height
+	out := make([]Box, len(t.Rules))
+	for i, b := range t.Rules {
+		out[i] = Box{b.X0 * sx, b.Y0 * sy, b.X1 * sx, b.Y1 * sy}
+	}
+	return out
 }
 
 // CheckInk distrusts the layer when too many of its lines have no ink

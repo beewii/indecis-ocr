@@ -18,6 +18,7 @@ type PageLayout struct {
 	Height  float64      `json:"height"` //
 	Lines   []LayoutLine `json:"lines"`
 	Figures []Figure     `json:"figures,omitempty"`
+	Rules   []Box        `json:"rules,omitempty"` // the rules drawn on it: a table's
 }
 
 // A LayoutLine is a line of a PageLayout.
@@ -28,18 +29,68 @@ type LayoutLine struct {
 }
 
 // Layout makes the layout of a page of w×h pixels, from its lines in
-// reading order and its figures. The lines read on the image (in a picture
-// of a PDF page) that a figure holds are left out: they are its text.
-func Layout(page, w, h int, boxes []Box, lines []Line, figures []Figure) PageLayout {
-	p := PageLayout{Page: page, Width: float64(w), Height: float64(h), Figures: figures}
+// reading order, its figures and its rules (TextLayer.ScaledRules, or
+// FindRules on an image). The lines read on the image (in a picture of a
+// PDF page) that a figure holds are left out: they are its text. A line
+// read on the image is cut where a rule down crosses it: a table's cells.
+func Layout(page, w, h int, boxes []Box, lines []Line, figures []Figure, rules []Box) PageLayout {
+	p := PageLayout{Page: page, Width: float64(w), Height: float64(h), Figures: figures, Rules: rules}
 	for i, l := range lines {
 		b := boxes[i]
 		if l.Style == nil && insideFigure(b, figures) {
 			continue
 		}
+		if l.Style == nil && len(l.Chars) > 0 {
+			for _, piece := range cutAtRules(b, l, rules) {
+				p.Lines = append(p.Lines, piece)
+			}
+			continue
+		}
 		p.Lines = append(p.Lines, LayoutLine{Box: b, Text: l.Text, Style: l.Style})
 	}
 	return p
+}
+
+// cutAtRules cuts a line read on an image where rules down cross it,
+// between its characters.
+func cutAtRules(b Box, l Line, rules []Box) []LayoutLine {
+	h := b.Y1 - b.Y0
+	cy := (b.Y0 + b.Y1) / 2
+	var cuts []float64
+	for _, r := range rules {
+		x := (r.X0 + r.X1) / 2
+		if r.Y1-r.Y0 >= ruleAspect*(r.X1-r.X0) && r.Y0 <= cy && r.Y1 >= cy && x > b.X0+0.5*h && x < b.X1-0.5*h {
+			cuts = append(cuts, x)
+		}
+	}
+	if len(cuts) == 0 {
+		return []LayoutLine{{Box: b, Text: l.Text}}
+	}
+	sort.Float64s(cuts)
+	var out []LayoutLine
+	for k := 0; k <= len(cuts); k++ {
+		lo, hi := math.Inf(-1), math.Inf(1)
+		if k > 0 {
+			lo = cuts[k-1]
+		}
+		if k < len(cuts) {
+			hi = cuts[k]
+		}
+		var sb strings.Builder
+		x0, x1 := math.Inf(1), math.Inf(-1)
+		for _, c := range l.Chars {
+			if m := center(c); m >= lo && m < hi {
+				sb.WriteString(c.Text)
+				if strings.TrimSpace(c.Text) != "" {
+					x0, x1 = min(x0, c.X0), max(x1, c.X1)
+				}
+			}
+		}
+		if t := strings.TrimSpace(sb.String()); t != "" {
+			out = append(out, LayoutLine{Box: Box{max(b.X0, x0), b.Y0, min(b.X1, x1), b.Y1}, Text: NormalizeText(t)})
+		}
+	}
+	return out
 }
 
 func insideFigure(b Box, figures []Figure) bool {
@@ -273,16 +324,18 @@ const (
 	formulaBlock
 	figureBlock
 	noteBlock // a footnote: a paragraph in small type at the page's end
+	tableBlock
 )
 
 type block struct {
 	kind   blockKind
 	lines  []mdLine
 	page   int
-	tier   string // a heading's tier: its size, or how it stands out
-	level  int    // a heading's level, from 1
-	link   string // a figure's
-	marker string // a list item's mark, as written
+	tier   string       // a heading's tier: its size, or how it stands out
+	level  int          // a heading's level, from 1
+	link   string       // a figure's
+	marker string       // a list item's mark, as written
+	cells  [][][]mdLine // a table's, by row and column
 }
 
 // pageBlocks cuts the lines of page pi into blocks, and puts its figures
@@ -291,7 +344,23 @@ func (d *mdDoc) pageBlocks(pi int, p PageLayout) []*block {
 	lines := d.all[pi]
 	var blocks []*block
 	var cur *block
-	for _, l := range lines {
+	// Tables first: their lines make their cells, not blocks.
+	inTable := map[int]*mdTable{}
+	for _, t := range findTables(lines, p.Rules, lineHeight(lines)) {
+		for _, i := range t.lines {
+			inTable[i] = t
+		}
+	}
+	placed := map[*mdTable]bool{}
+	for li, l := range lines {
+		if t, ok := inTable[li]; ok {
+			if !placed[t] {
+				placed[t] = true
+				blocks = append(blocks, t.block(lines, pi))
+			}
+			cur = nil
+			continue
+		}
 		mark := listMark(l.text)
 		if cur != nil {
 			prev := cur.lines[len(cur.lines)-1]
@@ -331,7 +400,9 @@ func (d *mdDoc) pageBlocks(pi int, p PageLayout) []*block {
 		blocks = append(blocks, cur)
 	}
 	for _, b := range blocks {
-		d.classify(b)
+		if b.kind != tableBlock {
+			d.classify(b)
+		}
 	}
 	// Footnotes: the paragraphs in small type that end the page.
 	for i := len(blocks) - 1; i >= 0; i-- {
@@ -642,6 +713,8 @@ func (d *mdDoc) write(blocks []*block) string {
 			}
 		case codeBlock:
 			sb.WriteString(b.code())
+		case tableBlock:
+			sb.WriteString(b.table(d.opts.Math))
 		case itemBlock:
 			x := b.lines[0].box.X0
 			h := b.lines[0].box.Y1 - b.lines[0].box.Y0
@@ -863,4 +936,72 @@ func (b *block) code() string {
 		sb.WriteString(strings.Repeat(" ", int(math.Round((l.box.X0-x0)/cw))) + l.text + "\n")
 	}
 	return fence + "\n" + sb.String() + fence
+}
+
+// lineHeight is the median height of lines.
+func lineHeight(lines []mdLine) float64 {
+	if len(lines) == 0 {
+		return 1
+	}
+	hs := make([]float64, len(lines))
+	for i, l := range lines {
+		hs[i] = l.box.Y1 - l.box.Y0
+	}
+	sort.Float64s(hs)
+	return max(hs[len(hs)/2], 1)
+}
+
+// block is the table as a block of page pi.
+func (t *mdTable) block(lines []mdLine, pi int) *block {
+	b := &block{kind: tableBlock, page: pi}
+	for _, i := range t.lines {
+		b.lines = append(b.lines, lines[i])
+	}
+	for _, row := range t.cells {
+		r := make([][]mdLine, len(row))
+		for c, cell := range row {
+			for _, i := range cell {
+				r[c] = append(r[c], lines[i])
+			}
+		}
+		b.cells = append(b.cells, r)
+	}
+	return b
+}
+
+// table writes a table block as a GitHub table, its first row the header.
+func (b *block) table(withMath bool) string {
+	var sb strings.Builder
+	for r, row := range b.cells {
+		sb.WriteString("|")
+		for _, cell := range row {
+			text := ""
+			if len(cell) > 0 {
+				text = cellText((&block{lines: cell}).inline(withMath, true), withMath)
+			}
+			sb.WriteString(" " + text + " |")
+		}
+		sb.WriteString("\n")
+		if r == 0 {
+			sb.WriteString("|" + strings.Repeat(" --- |", len(row)) + "\n")
+		}
+	}
+	return strings.TrimSuffix(sb.String(), "\n")
+}
+
+// cellText escapes the bars of a cell's text, which would end the cell: in
+// a formula, as \vert.
+func cellText(s string, withMath bool) string {
+	if !withMath {
+		return strings.ReplaceAll(s, "|", `\|`)
+	}
+	var sb strings.Builder
+	at := 0
+	for _, loc := range formulaSpan.FindAllStringIndex(s, -1) {
+		sb.WriteString(strings.ReplaceAll(s[at:loc[0]], "|", `\|`))
+		sb.WriteString(strings.ReplaceAll(s[loc[0]:loc[1]], "|", `\vert `))
+		at = loc[1]
+	}
+	sb.WriteString(strings.ReplaceAll(s[at:], "|", `\|`))
+	return sb.String()
 }
