@@ -127,3 +127,17 @@ func TestLayerTrustOCR(t *testing.T) {
 		t.Fatalf("trusted %v, lines %+v", l.Trusted, l.Lines)
 	}
 }
+
+func TestStyleSpaces(t *testing.T) {
+	// A no-break space before a colon, as French sets it: the spans still
+	// add up to the line's text, and the bold word is kept.
+	spans := []Span{{Text: "Note :"}, {Text: " un mot "}, {Text: "gras", spanStyle: spanStyle{Bold: true}}}
+	for i := range spans {
+		spans[i].Text = collapseSpaces(spans[i].Text)
+	}
+	s := &Style{Spans: spans}
+	s.check(NormalizeText("Note : un mot gras"))
+	if len(s.Spans) != 3 || !s.Spans[2].Bold {
+		t.Errorf("spans %+v, want three, the last bold", s.Spans)
+	}
+}

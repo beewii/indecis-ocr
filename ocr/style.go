@@ -1,6 +1,9 @@
 package ocr
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // A Style is how a PDF's text layer draws a line, for the Markdown output:
 // its size, and its bold, italic and monospaced text.
@@ -60,12 +63,13 @@ func (s *Style) check(text string) {
 	s.Spans = kept
 }
 
-// collapseSpaces makes each run of spaces one space, the ends kept.
+// collapseSpaces makes each run of spaces one space, the ends kept: spaces
+// of all widths, as NormalizeText folds them in the line's text.
 func collapseSpaces(s string) string {
 	var sb strings.Builder
 	space := false
 	for _, r := range s {
-		if r == ' ' || r == '\t' || r == '\n' {
+		if unicode.IsSpace(r) {
 			if !space {
 				sb.WriteByte(' ')
 			}
