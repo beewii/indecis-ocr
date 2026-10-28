@@ -23,6 +23,9 @@
   h2 { margin: 0 0 10px; font-size: 17px; }
   .drop { display: block; border: 2px dashed var(--line); border-radius: 12px; padding: 26px 16px; text-align: center; cursor: pointer;
     color: var(--dim); transition: border-color .15s, background .15s; }
+  .pageno { display: block; margin-top: 10px; color: var(--dim); }
+  .pageno[hidden] { display: none; }
+  .pageno input { width: 5em; margin: 0 4px; padding: 4px 6px; background: transparent; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; font: inherit; }
   .drop:hover, .drop.over { border-color: var(--accent); background: #131826; }
   .drop strong { display: block; color: var(--fg); font-size: 17px; margin-bottom: 4px; word-break: break-word; }
   .drop input { display: none; }
@@ -99,12 +102,13 @@
 <main>
   <aside>
     <section>
-      <h2>1. Image</h2>
+      <h2>1. Image ou PDF</h2>
       <label class="drop" id="drop">
-        <strong id="fname">Déposer une image ici</strong>
-        <span id="fhint">ou cliquer pour choisir une page scannée, une capture ou une photo (PNG, JPEG, WebP…)</span>
-        <input type="file" id="file" accept="image/*">
+        <strong id="fname">Déposer une image ou un PDF ici</strong>
+        <span id="fhint">ou cliquer pour choisir une page scannée, une capture, une photo (PNG, JPEG, WebP…) ou un PDF</span>
+        <input type="file" id="file" accept="image/*,application/pdf,.pdf">
       </label>
+      <label class="pageno" id="pagerow" hidden>Page <input type="number" id="pageno" min="1" value="1"> sur <span id="pages"></span></label>
       <p class="note">Ou essayer avec :</p>
       <div class="samples">
         <button data-src="demo/article.jpg" data-name="article.jpg"><img src="demo/article.jpg" alt=""><span>Article</span></button>
@@ -141,6 +145,9 @@
 const $ = (id) => document.getElementById(id);
 const LOCAL = document.querySelector("meta[name=mode]").content === "local";
 const MAX_PIXELS = 25e6; // larger images are scaled down before reading
+const PDF_DPI = 200; // resolution PDF pages are rendered at
+const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+let pdfDoc = null, pdfBytes = null, shown = null; // the open PDF, its bytes, the image last read (a PDF page rendered)
 let file = null, worker = null, modelReady = !LOCAL, lmLoaded = !LOCAL, nextId = 0, busy = false;
 const pending = new Map(); // worker requests by id
 
@@ -180,12 +187,73 @@ document.querySelectorAll(".samples button").forEach((b) => b.addEventListener("
   choose(new File([await r.blob()], b.dataset.name, { type: "image/jpeg" }), true);
 }));
 
-function choose(f, run) {
-  file = f;
+let choosing = 0; // the latest choice: an earlier one still opening its PDF gives way
+async function choose(f, run) {
+  const me = ++choosing;
+  file = null; // nothing to read until the file is open
+  $("go").disabled = true;
+  pdfDoc = pdfBytes = null;
+  $("pagerow").hidden = true;
   $("fname").textContent = f.name;
-  $("fhint").textContent = Math.max(1, Math.round(f.size / 1024)) + " ko · cliquer pour en choisir une autre";
-  $("go").disabled = !canRead();
+  $("fhint").textContent = Math.max(1, Math.round(f.size / 1024)) + " ko · cliquer pour en choisir un autre";
+  if (isPDF(f)) {
+    try {
+      const lib = await pdfjs();
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      if (me !== choosing) return;
+      pdfBytes = bytes;
+      // pdf.js keeps the buffer it is given: a copy, the original goes to the reader.
+      const doc = await lib.getDocument({ data: pdfBytes.slice() }).promise;
+      if (me !== choosing) return;
+      pdfDoc = doc;
+      $("pageno").max = pdfDoc.numPages;
+      $("pageno").value = 1;
+      $("pages").textContent = pdfDoc.numPages;
+      $("pagerow").hidden = pdfDoc.numPages < 2;
+    } catch (e) {
+      if (me === choosing) $("out").replaceChildren(el("div", "error", "PDF illisible : " + e.message));
+      return;
+    }
+  }
+  if (me !== choosing) return;
+  file = f;
+  $("go").disabled = !file || !canRead();
   if (run && canRead()) readPage();
+}
+
+const isPDF = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+
+// pdfjs loads pdf.js, which renders the PDF pages to read and show.
+let pdfjsLoading = null;
+function pdfjs() {
+  pdfjsLoading ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = PDFJS + "pdf.min.js";
+    s.onload = () => {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js";
+      resolve(window.pdfjsLib);
+    };
+    s.onerror = () => { pdfjsLoading = null; reject(new Error("pdf.js n'a pas pu être chargé")); };
+    document.head.append(s);
+  });
+  return pdfjsLoading;
+}
+
+// pdfPage renders a page of the open PDF at PDF_DPI (less for a page too
+// large), its crop box turned by its rotation, as the text layer is read.
+async function pdfPage(n) {
+  const page = await pdfDoc.getPage(n);
+  const base = page.getViewport({ scale: 1 });
+  const k = Math.min(PDF_DPI / 72, Math.sqrt(MAX_PIXELS / (base.width * base.height)));
+  const vp = page.getViewport({ scale: k });
+  const c = document.createElement("canvas");
+  c.width = Math.round(vp.width);
+  c.height = Math.round(vp.height);
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, c.width, c.height);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  return new Promise((resolve) => c.toBlob(resolve, "image/png"));
 }
 $("go").addEventListener("click", readPage);
 
@@ -209,18 +277,21 @@ async function grayPixels(f) {
   return { width: w, height: h, gray, scaled: s < 1 };
 }
 
-async function readServer(img, useLM, orient) {
-  const r = await fetch("/api/read?w=" + img.width + "&h=" + img.height + "&lm=" + (useLM ? 1 : 0) + "&orient=" + (orient ? 1 : 0),
-    { method: "POST", body: img.gray });
+async function readServer(img, useLM, orient, pdf, page) {
+  const q = "/api/read?w=" + img.width + "&h=" + img.height + "&lm=" + (useLM ? 1 : 0) + "&orient=" + (orient ? 1 : 0) +
+    (pdf ? "&pdf=" + pdf.length + "&page=" + page : "");
+  const r = await fetch(q, { method: "POST", body: pdf ? new Blob([pdf, img.gray]) : img.gray });
   if (!r.ok) throw new Error((await r.text()) || r.statusText);
   return r.json();
 }
 
-function readLocal(img, useLM, orient, progress) {
+function readLocal(img, useLM, orient, progress, pdf, page) {
   return new Promise((resolve, reject) => {
     const id = ++nextId;
     pending.set(id, { resolve, reject, progress });
-    worker.postMessage({ id, width: img.width, height: img.height, gray: img.gray.buffer, lm: useLM, orient }, [img.gray.buffer]);
+    const copy = pdf ? pdf.slice().buffer : null; // the page may be read again: the worker gets a copy
+    worker.postMessage({ id, width: img.width, height: img.height, gray: img.gray.buffer, lm: useLM, orient, pdf: copy, page },
+      copy ? [img.gray.buffer, copy] : [img.gray.buffer]);
   });
 }
 
@@ -229,7 +300,7 @@ async function readPage() {
   busy = true;
   $("go").disabled = true;
   const out = $("out");
-  const status = el("span", null, "Décodage de l'image…");
+  const status = el("span", null, pdfDoc ? "Rendu de la page…" : "Décodage de l'image…");
   const bar = el("progress");
   bar.max = 1;
   bar.value = 0;
@@ -239,17 +310,20 @@ async function readPage() {
   out.replaceChildren(spin, bar);
   const t0 = performance.now();
   try {
-    const img = await grayPixels(file);
+    const n = pdfDoc ? Math.min(pdfDoc.numPages, Math.max(1, Number($("pageno").value) || 1)) : 0;
+    shown = pdfDoc ? await pdfPage(n) : file;
+    const img = await grayPixels(shown);
     status.textContent = "Recherche et lecture des lignes…";
     const useLM = $("lm").checked && lmLoaded;
     const orient = $("orient").checked;
+    const pdf = pdfDoc ? pdfBytes : null;
     const res = LOCAL
       ? await readLocal(img, useLM, orient, (done, total) => {
         bar.hidden = false;
         bar.value = done / total;
         status.textContent = "Lecture des lignes… " + done + " / " + total;
-      })
-      : await readServer(img, useLM, orient);
+      }, pdf, n - 1)
+      : await readServer(img, useLM, orient, pdf, n - 1);
     show(res, (performance.now() - t0) / 1000, img.scaled);
   } catch (e) {
     out.replaceChildren(el("div", "error", "Échec : " + e.message));
@@ -275,7 +349,8 @@ function show(res, seconds, scaled) {
   };
   stat(String(lines.length), "lignes");
   stat(chars.toLocaleString("fr-FR"), "caractères");
-  stat(num(seconds, 1) + " s", "détection " + num(res.detect_seconds, 2) + " s · lecture " + num(res.read_seconds, 2) + " s" +
+  stat(num(seconds, 1) + " s", (res.source === "text" ? "texte lu dans le PDF en " + num(res.read_seconds, 2) + " s"
+    : "détection " + num(res.detect_seconds, 2) + " s · lecture " + num(res.read_seconds, 2) + " s") +
     (res.lm ? " · avec modèle de langue" : "") + (res.turns ? " · page tournée de " + res.turns * 90 + "°" : "") + (res.angle ? " · page redressée de " + num(Math.abs(res.angle), 1) + "°" : ""));
   const acts = el("div", "acts");
   const copy = el("button", "second", "Copier le texte");
@@ -296,6 +371,8 @@ function show(res, seconds, scaled) {
   sum.append(acts);
   out.append(sum);
   if (scaled) out.append(el("p", "note", "Image réduite à " + res.width + " × " + res.height + " pixels pour la lecture."));
+  if (res.source === "text") out.append(el("p", "note", "Page lue dans la couche texte du PDF, sans erreur de reconnaissance ; le texte des images de la page est lu sur l'image."));
+  else if (res.note) out.append(el("p", "note", "Page lue sur son image : " + res.note + "."));
   if (!lines.length) {
     out.append(el("div", "empty", "Aucune ligne de texte trouvée."));
     return;
@@ -305,7 +382,7 @@ function show(res, seconds, scaled) {
   // The page with the outlines of its lines, slanted as the page is.
   const page = el("div", "page" + ($("boxes").checked ? "" : " nobox"));
   const img = el("img");
-  img.src = URL.createObjectURL(file);
+  img.src = URL.createObjectURL(shown);
   img.onload = () => URL.revokeObjectURL(img.src);
   img.alt = file.name;
   const NS = "http://www.w3.org/2000/svg";

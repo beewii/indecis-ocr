@@ -45,20 +45,26 @@ func main() {
 		})
 	}))
 	self.Set("lire", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		if len(args) != 6 {
+		if len(args) != 8 {
 			return promise(func() (any, error) {
 				return nil, fmt.Errorf("la page et le module ne sont pas de la même version : rechargez la page")
 			})
 		}
 		w, h, data, useLM, orient, progress := args[0].Int(), args[1].Int(), args[2], args[3].Bool(), args[4].Bool(), args[5]
+		pdfData, index := args[6], args[7].Int() // a PDF page: the file (else null) and the page's index
 		return promise(func() (any, error) {
 			pix := make([]byte, data.Length())
 			js.CopyBytesToGo(pix, data)
+			var pdf []byte
+			if pdfData.Truthy() {
+				pdf = make([]byte, pdfData.Length())
+				js.CopyBytesToGo(pdf, pdfData)
+			}
 			img, err := grayImage(pix, w, h)
 			if err != nil {
 				return nil, err
 			}
-			res := e.read(img, useLM, orient, func(done, total int) {
+			res := e.read(img, pdf, index, useLM, orient, func(done, total int) {
 				if progress.Type() == js.TypeFunction {
 					progress.Invoke(done, total)
 				}

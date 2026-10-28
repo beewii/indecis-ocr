@@ -80,19 +80,30 @@ type result struct {
 	Detect     float64  `json:"detect_seconds"`
 	Read       float64  `json:"read_seconds"`
 	LM         bool     `json:"lm"`
+	Source     string   `json:"source"`         // "text": the PDF's text layer; "ocr": read from the image
+	Note       string   `json:"note,omitempty"` // why a PDF page was read from its image
 }
 
 // read finds and reads the lines of a page, progress receiving the lines
 // read so far and their total. Without progress, the lines are read in
-// parallel.
-func (e *engine) read(page *image.Gray, useLM, orient bool, progress func(done, total int)) result {
+// parallel. A page of a PDF comes with the file (pdf, its page index from
+// 0): its text layer, when sound, is read rather than the image.
+func (e *engine) read(page *image.Gray, pdf []byte, index int, useLM, orient bool, progress func(done, total int)) result {
 	t0 := time.Now()
 	orig := page
-	// Upright first (a page scanned sideways or upside down), then level.
 	rec := e.rec
 	if useLM && e.withLM != nil {
 		rec = e.withLM
 	}
+	note := ""
+	if pdf != nil {
+		res, why, ok := e.readLayer(page, pdf, index, rec, t0)
+		if ok {
+			return res
+		}
+		note = why
+	}
+	// Upright first (a page scanned sideways or upside down), then level.
 	var boxes []ocr.Box
 	var lines []ocr.Line
 	turns := 0
@@ -123,7 +134,60 @@ func (e *engine) read(page *image.Gray, useLM, orient bool, progress func(done, 
 	res := result{
 		Width: orig.Rect.Dx(), Height: orig.Rect.Dy(), Angle: angle, Turns: turns,
 		Detect: detect, Read: time.Since(t1).Seconds(), LM: rec == e.withLM && e.withLM != nil,
+		Source: "ocr", Note: note,
 	}
+	res.place(page, upright, boxes, lines)
+	return res
+}
+
+// readLayer reads a PDF page from its text layer, page being its image.
+// It returns false, and why, when the page has no sound layer.
+func (e *engine) readLayer(page *image.Gray, pdf []byte, index int, rec *ocr.Recognizer, t0 time.Time) (result, string, bool) {
+	doc, err := ocr.OpenPDF(pdf)
+	if err != nil {
+		return result{}, "PDF illisible (" + err.Error() + ")", false
+	}
+	layer, err := doc.TextLayer(index)
+	if err != nil {
+		return result{}, err.Error(), false
+	}
+	upright := page
+	if layer.Trusted {
+		upright = ocr.RotateQuarter(page, layer.Turns)
+		layer.CheckInk(upright)
+	}
+	if !layer.Trusted {
+		return result{}, layerNote(layer.Reason), false
+	}
+	// Lines found where the layer has no text (in a picture) are read.
+	boxes, lines := ocr.ReadLayerPage(layer, upright, e.det, rec)
+	res := result{
+		Width: page.Rect.Dx(), Height: page.Rect.Dy(), Turns: layer.Turns,
+		Read: time.Since(t0).Seconds(), LM: rec == e.withLM && e.withLM != nil, Source: "text",
+	}
+	res.place(upright, upright, boxes, lines)
+	return res, "", true
+}
+
+// layerNote says in French why a page's text layer was not used.
+func layerNote(reason string) string {
+	switch {
+	case strings.HasPrefix(reason, "no text layer"):
+		return "pas de couche texte"
+	case strings.HasPrefix(reason, "invisible"):
+		return "couche texte invisible, celle d'un OCR posé sur un scan"
+	case strings.HasPrefix(reason, "broken font map"):
+		return "polices sans correspondance avec les caractères"
+	case strings.Contains(reason, "no ink"):
+		return "texte sans encre sous lui"
+	}
+	return reason
+}
+
+// place sets the lines of the result, their boxes given on page: the
+// image turned by r.Turns (upright) and straightened by r.Angle.
+func (r *result) place(page, upright *image.Gray, boxes []ocr.Box, lines []ocr.Line) {
+	res, angle, turns := r, r.Angle, r.Turns
 	// From the straightened page back to the image: turned back by the
 	// slant, about the centers of both (ocr.Rotate), then by the quarter
 	// turns (ocr.RotateQuarter).
@@ -155,7 +219,6 @@ func (e *engine) read(page *image.Gray, useLM, orient bool, progress func(done, 
 	}
 	res.Paragraphs = ocr.Paragraphs(boxes, lines)
 	res.Text = strings.Join(res.Paragraphs, "\n\n")
-	return res
 }
 
 // grayImage wraps 8-bit gray pixels, width × height, row after row: the
