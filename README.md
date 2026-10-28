@@ -25,7 +25,7 @@ La page décode l'image elle-même (tout format que lit le navigateur, dans son 
 
 Chaque ligne porte une confiance : la plus faible probabilité parmi les caractères lus. Sur l'image, une ligne lue avec assurance est encadrée en bleu, une ligne hésitante en orange, une ligne incertaine en rouge ; un clic sur un cadre montre la ligne lue, un clic sur une ligne de la liste la montre sur l'image. Le modèle de langue relit les lignes dont un caractère est sous 90 % de confiance.
 
-Les taux d'erreur, comparés à ceux d'[Indra OCR](https://github.com/datalab-to/indra) sur les mêmes lignes, sont dans `docs/ocr.md` d'indecis : sur des PDF scientifiques, de 0,3 % (anglais) à 0,6 % (français) des caractères ; sur des tickets photographiés, 1,8 % (Indra : 5,9 %) ; sur des imprimés français anciens, 2,6 % (Indra : 4,0 %) ; sur du texte photographié (enseignes, emballages, affiches), 9,7 % (Indra : 12,0 %). Le reconnaisseur lit 680 caractères : les alphabets latins d'une quarantaine de langues, vietnamien compris, le grec et le cyrillique.
+Les taux d'erreur, comparés à ceux d'[Indra OCR](https://github.com/datalab-to/indra) sur les mêmes lignes, sont dans `docs/ocr.md` d'indecis : sur des PDF scientifiques, de 0,3 % (anglais) à 0,6 % (français) des caractères ; sur des tickets photographiés, 1,7 % (Indra : 5,9 %) ; sur des imprimés français anciens, 2,4 % (Indra : 4,0 %) ; sur du texte photographié (enseignes, emballages, affiches), 9,2 % (Indra : 12,0 %). Le reconnaisseur lit 680 caractères : les alphabets latins d'une quarantaine de langues, vietnamien compris, le grec et le cyrillique.
 
 ## Version tout navigateur
 

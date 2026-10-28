@@ -9,7 +9,7 @@ export GOEXPERIMENT
 
 # Les modèles : détecteur de lignes, reconnaisseur, modèle de langue.
 DET ?= $(HOME)/.cache/indecis/runs/det-v10/model
-REC ?= $(HOME)/.cache/indecis/runs/ocr-v7/model
+REC ?= $(HOME)/.cache/indecis/runs/ocr-v8/model
 LM ?= $(HOME)/.cache/indecis/models/ocr-lm/lm-v4.bin
 MODEL_FILES = det/config.json det/model.safetensors rec/config.json rec/model.safetensors rec/vocab.json lm.bin
 DIST ?= dist
