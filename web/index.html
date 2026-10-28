@@ -29,7 +29,7 @@
   .drop:hover, .drop.over { border-color: var(--accent); background: #131826; }
   .drop strong { display: block; color: var(--fg); font-size: 17px; margin-bottom: 4px; word-break: break-word; }
   .drop input { display: none; }
-  .samples { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .samples { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
   .samples button { padding: 0; background: #11141c; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; color: var(--dim);
     font-weight: 400; font-size: 13px; }
   .samples button:hover { border-color: var(--accent); color: var(--fg); }
@@ -62,8 +62,8 @@
     padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: #232837; color: var(--fg); }
   .chip.on { border-color: var(--accent); background: #18213a; }
   .chip i { font-style: normal; color: var(--dim); font-variant-numeric: tabular-nums; }
-  .text { background: #11141c; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; max-height: 80vh; overflow: auto; }
-  .text p { margin: 0 0 12px; white-space: pre-wrap; word-break: break-word; }
+  div.text { background: #11141c; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; max-height: 80vh; overflow: auto; }
+  div.text > p { margin: 0 0 12px; white-space: pre-wrap; word-break: break-word; }
   ol.lines { list-style: none; margin: 0; padding: 0; font-size: 15px; }
   ol.lines li { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); gap: 10px; padding: 4px 4px; border-radius: 6px; cursor: pointer; }
   ol.lines li:hover, ol.lines li.on { background: #18213a; }
@@ -71,6 +71,8 @@
   ol.lines li.meh .c { color: var(--warn); }
   ol.lines li.bad .c { color: var(--bad); }
   ol.lines .t { white-space: pre-wrap; word-break: break-word; }
+  .katex { font-size: 1.08em; }
+  div.text .katex { white-space: normal; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--dim); margin-top: 8px; }
   .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; border: 2px solid; vertical-align: -1px; }
   .empty { color: var(--dim); padding: 30px 0; text-align: center; }
@@ -114,6 +116,7 @@
         <button data-src="demo/article.jpg" data-name="article.jpg"><img src="demo/article.jpg" alt=""><span>Article</span></button>
         <button data-src="demo/ticket.jpg" data-name="ticket.jpg"><img src="demo/ticket.jpg" alt=""><span>Ticket photographié</span></button>
         <button data-src="demo/brevets-1910.jpg" data-name="brevets-1910.jpg"><img src="demo/brevets-1910.jpg" alt=""><span>Imprimé de 1910</span></button>
+        <button data-src="demo/formules.pdf" data-name="formules.pdf" data-type="application/pdf" data-math><img src="demo/formules.jpg" alt=""><span>PDF avec formules</span></button>
       </div>
     </section>
     <button id="go" disabled>Lire la page</button>
@@ -123,6 +126,8 @@
         <span class="note" id="lmnote">Relit les lignes incertaines avec un modèle de la langue (français, anglais, tickets) : moins d'erreurs, un peu plus lent.</span></span></label>
       <label class="check" style="margin-top: 10px"><input type="checkbox" id="orient"><span>Pages de travers ou à l'envers<br>
         <span class="note">Essaie les quatre sens quand la page ne se lit pas bien à l'endroit : jusqu'à quatre fois plus long.</span></span></label>
+      <label class="check" style="margin-top: 10px"><input type="checkbox" id="math"><span>Formules mathématiques<br>
+        <span class="note">Dans un PDF né numérique (LaTeX, traitement de texte), récrit les formules de la couche texte en LaTeX, affichées ici avec KaTeX. Sans effet sur une image ou un scan.</span></span></label>
       <label class="check" style="margin-top: 10px"><input type="checkbox" id="boxes" checked><span>Afficher les lignes trouvées</span></label>
     </section>
     <section id="machine" hidden>
@@ -138,8 +143,8 @@
   </div>
 </main>
 <footer>
-  Deux petits modèles indecis, entraînés en Go sur des pages synthétiques et des documents publics : un détecteur trouve les lignes (91 000 paramètres), un reconnaisseur les lit (1 million de paramètres, 305 caractères : alphabets latins et grec, symboles courants). Ils lisent l'imprimé, pas l'écriture manuscrite ; les tableaux sont lus ligne à ligne.
-  Images de démonstration : <a href="https://hal.science/hal-04376570">M. Bartoli, Carnets natures, 2023</a> (CC BY 4.0) ; ticket du jeu <a href="https://github.com/clovaai/cord">CORD</a> (CC BY 4.0) ; <a href="https://github.com/PSL-Chartes-HTR-Students/TNAH-2021-ArgusDesBrevets">Argus des brevets d'invention, 1910</a>, transcrit par les élèves du master TNAH de l'École nationale des chartes (CC BY 4.0).
+  Deux petits modèles indecis, entraînés en Go sur des pages synthétiques et des documents publics : un détecteur trouve les lignes (91 000 paramètres), un reconnaisseur les lit (1 million de paramètres, 305 caractères : alphabets latins et grec, symboles courants). Ils lisent l'imprimé, pas l'écriture manuscrite ; les tableaux sont lus ligne à ligne. Les formules ne sont lues que dans la couche texte d'un PDF, sans modèle : d'après la place et la police de chaque symbole, et les traits des fractions et des racines.
+  Documents de démonstration : <a href="https://hal.science/hal-04376570">M. Bartoli, Carnets natures, 2023</a> (CC BY 4.0) ; ticket du jeu <a href="https://github.com/clovaai/cord">CORD</a> (CC BY 4.0) ; <a href="https://github.com/PSL-Chartes-HTR-Students/TNAH-2021-ArgusDesBrevets">Argus des brevets d'invention, 1910</a>, transcrit par les élèves du master TNAH de l'École nationale des chartes (CC BY 4.0) ; page 7 de <a href="https://arxiv.org/abs/2503.03905">G. P. Nagy, On the minimum Hamming distance between vectorial Boolean and affine functions, 2025</a> (CC BY 4.0).
 </footer>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -147,6 +152,7 @@ const LOCAL = document.querySelector("meta[name=mode]").content === "local";
 const MAX_PIXELS = 25e6; // larger images are scaled down before reading
 const PDF_DPI = 200; // resolution PDF pages are rendered at
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+const KATEX = "https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/";
 let pdfDoc = null, pdfBytes = null, shown = null; // the open PDF, its bytes, the image last read (a PDF page rendered)
 let file = null, worker = null, modelReady = !LOCAL, lmLoaded = !LOCAL, nextId = 0, busy = false;
 const pending = new Map(); // worker requests by id
@@ -170,6 +176,8 @@ $("lm").addEventListener("change", () => {
   if (LOCAL && $("lm").checked && !lmLoaded && modelReady) loadLM();
 });
 $("orient").checked = !LOCAL;
+try { $("math").checked = localStorage.getItem("ocr.math") === "1"; } catch {}
+$("math").addEventListener("change", () => { try { localStorage.setItem("ocr.math", $("math").checked ? "1" : "0"); } catch {} });
 $("boxes").addEventListener("change", () => document.querySelector(".page")?.classList.toggle("nobox", !$("boxes").checked));
 
 // --- choosing an image ---
@@ -184,7 +192,8 @@ drop.addEventListener("drop", (e) => {
 $("file").addEventListener("change", () => { if ($("file").files.length) choose($("file").files[0]); });
 document.querySelectorAll(".samples button").forEach((b) => b.addEventListener("click", async () => {
   const r = await fetch(b.dataset.src);
-  choose(new File([await r.blob()], b.dataset.name, { type: "image/jpeg" }), true);
+  if ("math" in b.dataset) $("math").checked = true; // the page shows what the box does
+  choose(new File([await r.blob()], b.dataset.name, { type: b.dataset.type || "image/jpeg" }), true);
 }));
 
 let choosing = 0; // the latest choice: an earlier one still opening its PDF gives way
@@ -257,6 +266,47 @@ async function pdfPage(n) {
 }
 $("go").addEventListener("click", readPage);
 
+// katex loads KaTeX, which shows the formulas of a text layer read with
+// the box "Formules mathématiques" ticked.
+let katexLoading = null;
+function katex() {
+  katexLoading ??= new Promise((resolve, reject) => {
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = KATEX + "katex.min.css";
+    const s = document.createElement("script");
+    s.src = KATEX + "katex.min.js";
+    s.onload = () => resolve(window.katex);
+    s.onerror = () => { katexLoading = null; reject(new Error("KaTeX n'a pas pu être chargé")); };
+    document.head.append(css, s);
+  });
+  return katexLoading;
+}
+
+// withMath fills node with text, its formulas ($…$) set by KaTeX when it
+// is loaded, their LaTeX in a tooltip; without formulas, as plain text.
+function withMath(node, text, math) {
+  if (!math || !window.katex) {
+    node.textContent = text;
+    return node;
+  }
+  let at = 0;
+  for (const m of text.matchAll(/\$([^$]+)\$/g)) {
+    node.append(text.slice(at, m.index));
+    const f = el("span");
+    f.title = m[1];
+    try {
+      window.katex.render(m[1], f, { throwOnError: false, displayMode: false });
+    } catch {
+      f.textContent = m[0];
+    }
+    node.append(f);
+    at = m.index + m[0].length;
+  }
+  node.append(text.slice(at));
+  return node;
+}
+
 // grayPixels decodes the image (any format the browser reads, in its
 // orientation) and returns its 8-bit gray pixels, row after row.
 async function grayPixels(f) {
@@ -277,20 +327,20 @@ async function grayPixels(f) {
   return { width: w, height: h, gray, scaled: s < 1 };
 }
 
-async function readServer(img, useLM, orient, pdf, page) {
+async function readServer(img, useLM, orient, pdf, page, math) {
   const q = "/api/read?w=" + img.width + "&h=" + img.height + "&lm=" + (useLM ? 1 : 0) + "&orient=" + (orient ? 1 : 0) +
-    (pdf ? "&pdf=" + pdf.length + "&page=" + page : "");
+    (pdf ? "&pdf=" + pdf.length + "&page=" + page + "&math=" + (math ? 1 : 0) : "");
   const r = await fetch(q, { method: "POST", body: pdf ? new Blob([pdf, img.gray]) : img.gray });
   if (!r.ok) throw new Error((await r.text()) || r.statusText);
   return r.json();
 }
 
-function readLocal(img, useLM, orient, progress, pdf, page) {
+function readLocal(img, useLM, orient, progress, pdf, page, math) {
   return new Promise((resolve, reject) => {
     const id = ++nextId;
     pending.set(id, { resolve, reject, progress });
     const copy = pdf ? pdf.slice().buffer : null; // the page may be read again: the worker gets a copy
-    worker.postMessage({ id, width: img.width, height: img.height, gray: img.gray.buffer, lm: useLM, orient, pdf: copy, page },
+    worker.postMessage({ id, width: img.width, height: img.height, gray: img.gray.buffer, lm: useLM, orient, pdf: copy, page, math },
       copy ? [img.gray.buffer, copy] : [img.gray.buffer]);
   });
 }
@@ -317,13 +367,18 @@ async function readPage() {
     const useLM = $("lm").checked && lmLoaded;
     const orient = $("orient").checked;
     const pdf = pdfDoc ? pdfBytes : null;
+    const math = $("math").checked && !!pdf;
     const res = LOCAL
       ? await readLocal(img, useLM, orient, (done, total) => {
         bar.hidden = false;
         bar.value = done / total;
         status.textContent = "Lecture des lignes… " + done + " / " + total;
-      }, pdf, n - 1)
-      : await readServer(img, useLM, orient, pdf, n - 1);
+      }, pdf, n - 1, math)
+      : await readServer(img, useLM, orient, pdf, n - 1, math);
+    if (res.math) {
+      status.textContent = "Chargement de KaTeX…";
+      await katex().catch(() => {}); // without it, the formulas show as LaTeX
+    }
     show(res, (performance.now() - t0) / 1000, img.scaled);
   } catch (e) {
     out.replaceChildren(el("div", "error", "Échec : " + e.message));
@@ -351,7 +406,7 @@ function show(res, seconds, scaled) {
   stat(chars.toLocaleString("fr-FR"), "caractères");
   stat(num(seconds, 1) + " s", (res.source === "text" ? "texte lu dans le PDF en " + num(res.read_seconds, 2) + " s"
     : "détection " + num(res.detect_seconds, 2) + " s · lecture " + num(res.read_seconds, 2) + " s") +
-    (res.lm ? " · avec modèle de langue" : "") + (res.turns ? " · page tournée de " + res.turns * 90 + "°" : "") + (res.angle ? " · page redressée de " + num(Math.abs(res.angle), 1) + "°" : ""));
+    (res.lm ? " · avec modèle de langue" : "") + (res.math ? " · formules en LaTeX" : "") + (res.turns ? " · page tournée de " + res.turns * 90 + "°" : "") + (res.angle ? " · page redressée de " + num(Math.abs(res.angle), 1) + "°" : ""));
   const acts = el("div", "acts");
   const copy = el("button", "second", "Copier le texte");
   copy.onclick = async () => {
@@ -403,7 +458,7 @@ function show(res, seconds, scaled) {
   }
   tabs.append(tText, tLines);
   const text = el("div", "text");
-  for (const p of res.paragraphs) text.append(el("p", null, p));
+  for (const p of res.paragraphs) text.append(withMath(el("p"), p, res.math));
   const list = el("div", "text");
   list.hidden = true;
   const ol = el("ol", "lines");
@@ -441,7 +496,7 @@ function show(res, seconds, scaled) {
     svg.append(r);
     rects.push(r);
     const li = el("li", level(l.confidence));
-    li.append(el("span", "c", Math.round(l.confidence * 100) + " %"), el("span", "t", l.text || "∅"));
+    li.append(el("span", "c", Math.round(l.confidence * 100) + " %"), withMath(el("span", "t"), l.text || "∅", res.math));
     li.addEventListener("click", () => select(i, "page"));
     ol.append(li);
     items.push(li);

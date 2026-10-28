@@ -25,6 +25,8 @@ La page décode l'image elle-même (tout format que lit le navigateur, dans son 
 
 Un PDF se lit page par page (un numéro de page à choisir). La page le rend avec [pdf.js](https://mozilla.github.io/pdf.js/) (chargé à la demande depuis cdnjs) pour l'afficher, et envoie le fichier avec l'image : quand la page porte une couche texte saine, celle d'un PDF produit par un traitement de texte ou LaTeX, son texte est lu dans le fichier (`ocr.PDF`, en Go pur, sans erreur de reconnaissance, en 0,1 à 0,4 s), seul le texte des images de la page est lu sur l'image. Une page sans couche texte (un scan), avec la couche invisible d'un OCR posé sur un scan, avec des polices sans correspondance avec les caractères ou un texte sans encre sous lui, est lue sur son image, et la page dit pourquoi.
 
+Avec la case « Formules mathématiques », les formules de la couche texte sont récrites en LaTeX entre `$` (`ocr.PDF.Math`). Il n'y a pas de modèle : la place, la taille et la police de chaque symbole, et les traits des fractions et des racines, donnent les fractions, racines, indices et exposants, accents, bornes des grands opérateurs, matrices et formules sur plusieurs lignes. La page les affiche avec [KaTeX](https://katex.org/), chargé à la demande depuis cdnjs ; le LaTeX de chaque formule est dans son infobulle et dans le texte copié ou téléchargé. Sur les pages arXiv d'Omni Parse Bench, 84,9 % des formules attendues sont retrouvées (Indra OCR : 62,0 %). Un scan, ou une image, n'a pas de couche texte : ses formules ne sont pas lues.
+
 Chaque ligne porte une confiance : la plus faible probabilité parmi les caractères lus. Sur l'image, une ligne lue avec assurance est encadrée en bleu, une ligne hésitante en orange, une ligne incertaine en rouge ; un clic sur un cadre montre la ligne lue, un clic sur une ligne de la liste la montre sur l'image. Le modèle de langue relit les lignes dont un caractère est sous 90 % de confiance.
 
 Les taux d'erreur, comparés à ceux d'[Indra OCR](https://github.com/datalab-to/indra) sur les mêmes lignes, sont dans `docs/ocr.md` d'indecis : sur des PDF scientifiques, de 0,3 % (anglais) à 0,6 % (français) des caractères ; sur des tickets photographiés, 1,7 % (Indra : 5,9 %) ; sur des imprimés français anciens, 2,4 % (Indra : 4,0 %) ; sur du texte photographié (enseignes, emballages, affiches), 9,2 % (Indra : 12,0 %). Le reconnaisseur lit 680 caractères : les alphabets latins d'une quarantaine de langues, vietnamien compris, le grec et le cyrillique.
@@ -44,21 +46,24 @@ Durées de lecture des images de `demo/` (Core Ultra 7 265U) :
 | Article (1 241 × 1 754) | 62 | 0,3 s | 3,4 s | 24,9 s |
 | Ticket photographié (1 108 × 1 478) | 8 | 0,2 s | 1,3 s | 3,1 s |
 | Imprimé de 1910 (1 367 × 2 000) | 132 | 0,2 s | 7,1 s | 35,9 s |
+| PDF avec formules, couche texte | 41 | 0,1 s | 0,5 s | |
 
 Le serveur lit en int8 et en parallèle sur tous les cœurs ; le navigateur, en int8 sur un cœur.
 
 ## Limites
 
-- L'imprimé seulement : pas d'écriture manuscrite, pas de formules mathématiques, pas de texte vertical ni de page tournée.
+- L'imprimé seulement : pas d'écriture manuscrite, pas de texte vertical ni de page tournée.
+- Les formules mathématiques seulement dans la couche texte d'un PDF né numérique, pas sur une image. Les matrices et les `cases` dont les lignes portent du texte sont mal reconstruites.
 - Les écritures latines et grecque ; pas de cyrillique, d'arabe, d'écritures asiatiques.
 - Un tableau est lu ligne à ligne, sans sa structure en cellules.
 - La confiance repère les lignes douteuses, sans garantir les autres : un contrôle reste nécessaire pour un texte qui compte.
 
-## Images de démonstration
+## Documents de démonstration
 
 - `article.jpg` : Michel Bartoli, « Du XIIIe au XXIe siècle, histoire de la biodiversité d'une petite forêt tarnaise, le bois de Gabor », *Carnets natures*, 2023, [hal-04376570](https://hal.science/hal-04376570), CC BY 4.0, première page de l'article rendue en niveaux de gris.
 - `ticket.jpg` : ticket du jeu de données [CORD](https://github.com/clovaai/cord) (Clova AI), CC BY 4.0, en niveaux de gris.
 - `brevets-1910.jpg` : page 9 de l'*Argus des brevets d'invention* (1910), du corpus [TNAH-2021-ArgusDesBrevets](https://github.com/PSL-Chartes-HTR-Students/TNAH-2021-ArgusDesBrevets) des élèves du master TNAH de l'École nationale des chartes, CC BY 4.0, réduite.
+- `formules.pdf` : page 7 de Gabor P. Nagy, « On the minimum Hamming distance between vectorial Boolean and affine functions », 2025, [arXiv:2503.03905](https://arxiv.org/abs/2503.03905), CC BY 4.0 ; `formules.jpg` en est la vignette.
 
 ## Licence
 
@@ -66,4 +71,4 @@ Le code de ce démonstrateur est sous AGPL-3.0 (`LICENSE.md`) : qui le modifie e
 
 Les modèles (`det/`, `rec/`, `lm.bin`) sont diffusés sous [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) : les modèles qui en dérivent, réentraînés ou modifiés, doivent l'être sous la même licence. C'est aussi celle de Wikipédia, dont le texte a servi à entraîner le modèle de langue.
 
-Les images de `demo/` gardent leur licence d'origine (CC BY 4.0, voir plus haut).
+Les documents de `demo/` gardent leur licence d'origine (CC BY 4.0, voir plus haut).

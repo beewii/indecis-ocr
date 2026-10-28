@@ -78,7 +78,7 @@ func main() {
 			return
 		}
 		sem <- struct{}{}
-		res := e.read(img, pdf, index, r.URL.Query().Get("lm") != "0", r.URL.Query().Get("orient") != "0", nil)
+		res := e.read(img, pdf, index, r.URL.Query().Get("lm") != "0", r.URL.Query().Get("orient") != "0", r.URL.Query().Get("math") == "1", nil)
 		<-sem
 		clear(body)
 		log.Info("page read", "pixels", wd*ht, "lines", len(res.Lines), "source", res.Source, "detect s", res.Detect, "read s", res.Read)

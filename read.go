@@ -82,13 +82,15 @@ type result struct {
 	LM         bool     `json:"lm"`
 	Source     string   `json:"source"`         // "text": the PDF's text layer; "ocr": read from the image
 	Note       string   `json:"note,omitempty"` // why a PDF page was read from its image
+	Math       bool     `json:"math"`           // the text layer's formulas written as LaTeX, between $
 }
 
 // read finds and reads the lines of a page, progress receiving the lines
 // read so far and their total. Without progress, the lines are read in
 // parallel. A page of a PDF comes with the file (pdf, its page index from
-// 0): its text layer, when sound, is read rather than the image.
-func (e *engine) read(page *image.Gray, pdf []byte, index int, useLM, orient bool, progress func(done, total int)) result {
+// 0): its text layer, when sound, is read rather than the image, its
+// formulas written as LaTeX with useMath.
+func (e *engine) read(page *image.Gray, pdf []byte, index int, useLM, orient, useMath bool, progress func(done, total int)) result {
 	t0 := time.Now()
 	orig := page
 	rec := e.rec
@@ -97,7 +99,7 @@ func (e *engine) read(page *image.Gray, pdf []byte, index int, useLM, orient boo
 	}
 	note := ""
 	if pdf != nil {
-		res, why, ok := e.readLayer(page, pdf, index, rec, t0)
+		res, why, ok := e.readLayer(page, pdf, index, rec, useMath, t0)
 		if ok {
 			return res
 		}
@@ -142,11 +144,12 @@ func (e *engine) read(page *image.Gray, pdf []byte, index int, useLM, orient boo
 
 // readLayer reads a PDF page from its text layer, page being its image.
 // It returns false, and why, when the page has no sound layer.
-func (e *engine) readLayer(page *image.Gray, pdf []byte, index int, rec *ocr.Recognizer, t0 time.Time) (result, string, bool) {
+func (e *engine) readLayer(page *image.Gray, pdf []byte, index int, rec *ocr.Recognizer, useMath bool, t0 time.Time) (result, string, bool) {
 	doc, err := ocr.OpenPDF(pdf)
 	if err != nil {
 		return result{}, "PDF illisible (" + err.Error() + ")", false
 	}
+	doc.Math = useMath
 	layer, err := doc.TextLayer(index)
 	if err != nil {
 		return result{}, err.Error(), false
@@ -163,7 +166,7 @@ func (e *engine) readLayer(page *image.Gray, pdf []byte, index int, rec *ocr.Rec
 	boxes, lines := ocr.ReadLayerPage(layer, upright, e.det, rec)
 	res := result{
 		Width: page.Rect.Dx(), Height: page.Rect.Dy(), Turns: layer.Turns,
-		Read: time.Since(t0).Seconds(), LM: rec == e.withLM && e.withLM != nil, Source: "text",
+		Read: time.Since(t0).Seconds(), LM: rec == e.withLM && e.withLM != nil, Source: "text", Math: useMath,
 	}
 	res.place(upright, upright, boxes, lines)
 	return res, "", true

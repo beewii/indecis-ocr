@@ -41,7 +41,7 @@ wasm:
 	GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -o $(DIST)/ocr.wasm .
 	GOEXPERIMENT= GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -o $(DIST)/ocr-nosimd.wasm .
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" wasm/worker.js wasm/memfs.js $(DIST)/
-	cp demo/*.jpg $(DIST)/demo/
+	cp demo/*.jpg demo/*.pdf $(DIST)/demo/
 	sed -e 's/<meta name="mode" content="server">/<meta name="mode" content="local">/' \
 	  -e "s/new Worker(\"worker.js\")/new Worker(\"worker.js?v=$$(cd $(DIST) && cat *.wasm *.js | sha256sum | cut -c1-16)\")/" \
 	  web/index.html > $(DIST)/index.html
