@@ -29,8 +29,8 @@ import (
 //go:embed web
 var web embed.FS
 
-//go:embed demo
-var demo embed.FS
+//go:embed samples
+var samples embed.FS
 
 func main() {
 	models := flag.String("models", "models", "folder holding det/, rec/ and lm.bin")
@@ -50,7 +50,7 @@ func main() {
 	mux := http.NewServeMux()
 	page, _ := fs.Sub(web, "web")
 	mux.Handle("GET /", http.FileServerFS(page))
-	mux.Handle("GET /demo/", http.FileServerFS(demo))
+	mux.Handle("GET /samples/", http.FileServerFS(samples))
 	mux.HandleFunc("POST /api/read", func(w http.ResponseWriter, r *http.Request) {
 		wd, _ := strconv.Atoi(r.URL.Query().Get("w"))
 		ht, _ := strconv.Atoi(r.URL.Query().Get("h"))

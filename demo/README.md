@@ -39,7 +39,7 @@ Les taux d'erreur, comparés à ceux d'[Indra OCR](https://github.com/datalab-to
 - Le calcul tourne dans un Web Worker, sur un seul cœur : le WebAssembly de Go n'a pas de threads.
 - Le panneau « Ce navigateur » indique si le calcul profite des instructions vectorielles du processeur, par WebAssembly SIMD (128 bits). Sans elles, la page charge un second module compilé sans SIMD, bien plus lent.
 
-Durées de lecture des images de `demo/` (Core Ultra 7 265U) :
+Durées de lecture des images de `samples/` (Core Ultra 7 265U) :
 
 | Image | Lignes | Serveur | Chromium, SIMD | Chromium, sans SIMD |
 | --- | --- | --- | --- | --- |
@@ -71,4 +71,4 @@ Le code de ce démonstrateur est sous AGPL-3.0 (`LICENSE.md`) : qui le modifie e
 
 Les modèles (`det/`, `rec/`, `lm.bin`) sont diffusés sous [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) : les modèles qui en dérivent, réentraînés ou modifiés, doivent l'être sous la même licence. C'est aussi celle de Wikipédia, dont le texte a servi à entraîner le modèle de langue.
 
-Les documents de `demo/` gardent leur licence d'origine (CC BY 4.0, voir plus haut).
+Les documents de `samples/` gardent leur licence d'origine (CC BY 4.0, voir plus haut).

@@ -1,3 +1,4 @@
-/bin/
-/dist/
-/models/
+/demo/bin/
+/demo/dist/
+/demo/models/
+__pycache__/
