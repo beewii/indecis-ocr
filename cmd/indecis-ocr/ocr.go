@@ -551,6 +551,7 @@ func runOCRPage(args []string) error {
 		w, h         int          // the page's image, upright
 		figures      []ocr.Figure // a PDF page's pictures
 		rules        []ocr.Box    // the rules drawn on the page
+		page         *image.Gray  // a page read on its image (-format md)
 	}
 	recognize := func(page *image.Gray) result {
 		var res result
@@ -571,13 +572,19 @@ func runOCRPage(args []string) error {
 		res.w, res.h = page.Rect.Dx(), page.Rect.Dy()
 		if *format == "md" {
 			res.rules = ocr.FindRules(page)
+			res.figures = ocr.FindFigures(page, res.boxes, res.lines, res.rules, nil)
+			res.page = page
 		}
 		return res
 	}
 	var layouts []ocr.PageLayout
 	emit := func(path string, pageNum int, res result) {
 		if *format == "md" {
-			layouts = append(layouts, ocr.Layout(pageNum, res.w, res.h, res.boxes, res.lines, res.figures, res.rules))
+			l := ocr.Layout(pageNum, res.w, res.h, res.boxes, res.lines, res.figures, res.rules)
+			if res.page != nil {
+				ocr.MarkBold(&l, res.page)
+			}
+			layouts = append(layouts, l)
 			return
 		}
 		head := map[string]any{"image": path}
@@ -660,6 +667,9 @@ func runOCRPage(args []string) error {
 					if *format == "md" {
 						res.figures = layer.Figures(res.w, res.h, page)
 						res.rules = layer.ScaledRules(res.w, res.h)
+						if page != nil {
+							res.figures = append(res.figures, ocr.FindFigures(page, res.boxes, res.lines, res.rules, res.figures)...)
+						}
 					}
 					res.turns, res.source = layer.Turns, "text"
 					emit(path, i+1, res)

@@ -26,18 +26,21 @@ type LayoutLine struct {
 	Box   Box    `json:"box"`
 	Text  string `json:"text"`
 	Style *Style `json:"style,omitempty"`
+	Bold  bool   `json:"bold,omitempty"` // a line read on the image, set in bold (MarkBold)
 }
 
 // Layout makes the layout of a page of w×h pixels, from its lines in
 // reading order, its figures and its rules (TextLayer.ScaledRules, or
 // FindRules on an image). The lines read on the image (in a picture of a
-// PDF page) that a figure holds are left out: they are its text. A line
-// read on the image is cut where a rule down crosses it: a table's cells.
+// PDF page) that a figure holds are left out: they are its text, as are
+// all the lines within a figure found on the image (FindFigures: a chart
+// drawn with vectors, its labels). A line read on the image is cut where
+// a rule down crosses it: a table's cells.
 func Layout(page, w, h int, boxes []Box, lines []Line, figures []Figure, rules []Box) PageLayout {
 	p := PageLayout{Page: page, Width: float64(w), Height: float64(h), Figures: figures, Rules: rules}
 	for i, l := range lines {
 		b := boxes[i]
-		if l.Style == nil && insideFigure(b, figures) {
+		if insideFigure(b, figures, l.Style == nil) {
 			continue
 		}
 		if l.Style == nil && len(l.Chars) > 0 {
@@ -55,11 +58,12 @@ func Layout(page, w, h int, boxes []Box, lines []Line, figures []Figure, rules [
 // between its characters.
 func cutAtRules(b Box, l Line, rules []Box) []LayoutLine {
 	h := b.Y1 - b.Y0
-	cy := (b.Y0 + b.Y1) / 2
 	var cuts []float64
 	for _, r := range rules {
 		x := (r.X0 + r.X1) / 2
-		if r.Y1-r.Y0 >= ruleAspect*(r.X1-r.X0) && r.Y0 <= cy && r.Y1 >= cy && x > b.X0+0.5*h && x < b.X1-0.5*h {
+		// A table's rule runs past the line, over and under it: a letter's
+		// stem does not.
+		if r.Y1-r.Y0 >= ruleAspect*(r.X1-r.X0) && r.Y0 <= b.Y0-0.25*h && r.Y1 >= b.Y1+0.25*h && x > b.X0+0.5*h && x < b.X1-0.5*h {
 			cuts = append(cuts, x)
 		}
 	}
@@ -93,9 +97,12 @@ func cutAtRules(b Box, l Line, rules []Box) []LayoutLine {
 	return out
 }
 
-func insideFigure(b Box, figures []Figure) bool {
+// insideFigure reports a line mostly within a figure: any figure for a
+// line read on the image, a figure found on the image (no key) for a line
+// of a text layer.
+func insideFigure(b Box, figures []Figure, read bool) bool {
 	for _, f := range figures {
-		if covered(b, []Box{f.Box}) > 0.5 {
+		if (read || f.Key == "") && covered(b, []Box{f.Box}) > 0.5 {
 			return true
 		}
 	}
@@ -175,6 +182,7 @@ type mdLine struct {
 	box   Box
 	text  string
 	style *Style
+	bold  bool    // read on the image, in bold
 	rel   float64 // its size, × the body text's
 }
 
@@ -215,7 +223,7 @@ func (d *mdDoc) lines(pages []PageLayout) {
 			if running[[2]int{pi, li}] {
 				continue
 			}
-			m := mdLine{id: id, box: l.Box, text: strings.TrimSpace(l.Text), style: l.Style, rel: 1}
+			m := mdLine{id: id, box: l.Box, text: strings.TrimSpace(l.Text), style: l.Style, bold: l.Bold, rel: 1}
 			switch {
 			case l.Style != nil && d.body > 0:
 				m.rel = math.Round(l.Style.Size*2) / 2 / d.body
@@ -465,7 +473,7 @@ func endsSentence(s string) bool {
 }
 
 func wholeBold(l mdLine) bool {
-	return l.style != nil && (l.style.Bold || len(l.style.Spans) > 0 && allSpans(l.style.Spans, func(s Span) bool { return s.Bold }))
+	return l.bold || l.style != nil && (l.style.Bold || len(l.style.Spans) > 0 && allSpans(l.style.Spans, func(s Span) bool { return s.Bold }))
 }
 
 func wholeMono(l mdLine) bool {
@@ -518,7 +526,7 @@ func (d *mdDoc) classify(b *block) {
 		b.kind = codeBlock
 	case headingLike && styled && rel >= headingSize:
 		b.kind, b.tier = headingBlock, fmt.Sprintf("s%06.1f", first.style.Size)
-	case headingLike && !styled && rel >= headingOCR && len(b.lines) == 1:
+	case headingLike && !styled && rel >= headingOCR && len(b.lines) <= 2:
 		b.kind, b.tier = headingBlock, fmt.Sprintf("s%06.1f", 10*rel)
 	case headingLike && all(wholeBold) && rel >= 0.95 && len(b.lines) <= 2 && n <= maxBoldLen && (last != '.' || len(strings.Fields(text)) <= 6) && last != ':':
 		b.kind, b.tier = headingBlock, "t-bold"
@@ -751,7 +759,7 @@ var eqNumber = regexp.MustCompile(`\(\s*([0-9]+[a-z]?|[A-Z]?[0-9.]+)\s*\)`)
 // mdMark is a list mark in Markdown: a number stays ("3."), a bullet is
 // "-", other marks (letters, roman numbers) follow a "-", kept in the text.
 func mdMark(m string) string {
-	if n := strings.TrimRight(m, ".)"); n != "" && strings.Trim(n, "0123456789") == "" && n == strings.TrimLeft(m, "(") {
+	if n := strings.TrimRight(m, ".)"); n != "" && strings.Trim(n, "0123456789") == "" && !strings.HasPrefix(m, "(") {
 		return n + "."
 	}
 	return "-"
@@ -789,6 +797,7 @@ func (b *block) inline(withMath, styles bool) string {
 	var spans []Span
 	for k, l := range b.lines {
 		ls := []Span{{Text: l.text}}
+		ls[0].Bold = l.bold && styles
 		if l.style != nil && styles {
 			if len(l.style.Spans) > 0 {
 				ls = append([]Span(nil), l.style.Spans...)

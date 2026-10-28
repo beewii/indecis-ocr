@@ -1,0 +1,88 @@
+package ocr
+
+import (
+	"image"
+	"image/color"
+	"testing"
+)
+
+// paper is a white page, with ink drawn by fill.
+func paper(w, h int) (*image.Gray, func(x0, y0, x1, y1 int, v uint8)) {
+	img := image.NewGray(image.Rect(0, 0, w, h))
+	for i := range img.Pix {
+		img.Pix[i] = 255
+	}
+	return img, func(x0, y0, x1, y1 int, v uint8) {
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				img.SetGray(x, y, color.Gray{v})
+			}
+		}
+	}
+}
+
+// textLine draws a line of letters h high with stems of the given width.
+func textLine(fill func(x0, y0, x1, y1 int, v uint8), x, y, h, n, stem int) Box {
+	for k := range n {
+		lx := x + k*h*6/10
+		fill(lx, y, lx+stem, y+h, 0)
+		fill(lx, y+h/2, lx+h/3, y+h/2+2, 0)
+	}
+	return Box{float64(x), float64(y), float64(x + n*h*6/10), float64(y + h)}
+}
+
+func TestMarkBold(t *testing.T) {
+	img, fill := paper(800, 400)
+	p := PageLayout{Width: 800, Height: 400}
+	for i, s := range []int{3, 3, 3, 6} {
+		b := textLine(fill, 20, 20+40*i, 24, 30, s)
+		p.Lines = append(p.Lines, LayoutLine{Box: b, Text: "une ligne de texte"})
+	}
+	MarkBold(&p, img)
+	for i, l := range p.Lines {
+		if l.Bold != (i == 3) {
+			t.Errorf("line %d bold %v", i, l.Bold)
+		}
+	}
+}
+
+func TestFindFigures(t *testing.T) {
+	img, fill := paper(1000, 1400)
+	var boxes []Box
+	var lines []Line
+	add := func(b Box, text string) {
+		boxes = append(boxes, b)
+		lines = append(lines, Line{Text: text})
+	}
+	for i := range 6 {
+		add(textLine(fill, 100, 100+40*i, 24, 40, 3), "du texte courant sur la page")
+	}
+	// A chart: a frame, bars, a label under it.
+	fill(200, 500, 202, 900, 0)
+	fill(200, 898, 700, 900, 0)
+	for k := range 5 {
+		fill(250+90*k, 900-60*(k+1), 300+90*k, 898, 90)
+	}
+	add(textLine(fill, 400, 910, 20, 4, 2), "0 10")
+	figs := FindFigures(img, boxes, lines, nil, nil)
+	if len(figs) != 1 {
+		t.Fatalf("%d figures: %+v", len(figs), figs)
+	}
+	if b := figs[0].Box; b.X0 > 200 || b.Y0 > 560 || b.X1 < 700 || b.Y1 < 930 {
+		t.Errorf("figure %+v, want the chart and its label", b)
+	}
+	// Running text alone is no figure, nor a photographed page (a dark
+	// background round lines of text).
+	img2, fill2 := paper(1000, 1400)
+	fill2(0, 0, 1000, 1400, 60)
+	fill2(150, 150, 850, 1250, 255)
+	var b2 []Box
+	var l2 []Line
+	for i := range 20 {
+		b2 = append(b2, textLine(fill2, 200, 200+45*i, 24, 30, 3))
+		l2 = append(l2, Line{Text: "Kopi Susu Kolonel 25.000"})
+	}
+	if figs := FindFigures(img2, b2, l2, nil, nil); len(figs) != 0 {
+		t.Errorf("a photographed page: %d figures", len(figs))
+	}
+}
