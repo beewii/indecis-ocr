@@ -89,20 +89,23 @@ func (e *engine) read(page *image.Gray, useLM bool, progress func(done, total in
 	t0 := time.Now()
 	orig := page
 	// Upright first (a page scanned sideways or upside down), then level.
-	page, turns, boxes := ocr.Orient(e.det, e.rec, page)
-	upright := page
-	page, angle := ocr.Deskew(page)
-	if angle != 0 {
-		boxes = e.det.Detect(page)
-	}
-	detect := time.Since(t0).Seconds()
 	rec := e.rec
 	if useLM && e.withLM != nil {
 		rec = e.withLM
 	}
+	page, turns, boxes, lines := ocr.Orient(e.det, rec, page)
+	upright := page
+	page, angle := ocr.Deskew(page)
+	if angle != 0 {
+		boxes, lines = e.det.Detect(page), nil
+	}
+	detect := time.Since(t0).Seconds()
 	t1 := time.Now()
-	var lines []ocr.Line
-	if progress == nil {
+	if lines != nil {
+		if progress != nil {
+			progress(len(lines), len(lines))
+		}
+	} else if progress == nil {
 		lines = rec.ReadLines(page, boxes)
 	} else {
 		lines = make([]ocr.Line, len(boxes))
