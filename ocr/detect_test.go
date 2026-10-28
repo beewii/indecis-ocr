@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bornholm/indecis/internal/linedet"
+	"github.com/bornholm/indecis-ocr/internal/linedet"
 )
 
 // TestDetectorLearnsPage: a detector learns the test page's five lines

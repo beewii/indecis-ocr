@@ -8,7 +8,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/bornholm/indecis/internal/linedet"
+	"github.com/bornholm/indecis-ocr/internal/linedet"
 )
 
 // Detector finds the text lines of a page. It is safe for concurrent use.

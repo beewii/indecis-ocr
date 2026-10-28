@@ -7,7 +7,7 @@ omni_parse_bench), for its own scorer.
     opb grade runs/opb --dataset ~/.cache/indecis/datasets/ocr/opb [--partial]
 
 Each page (a PDF page rendered by pdftoppm, or an image) is read by
-`indecis ocr page -format html`: its lines in reading order, grouped into
+`indecis-ocr page -format html`: its lines in reading order, grouped into
 paragraphs. indecis writes no tables nor layout blocks, so only the text
 family (present, order, repeat) scores, as for the line-only engines of
 Indra OCR's table. Pages already predicted are skipped.
@@ -27,13 +27,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--indecis", default="bin/indecis")
+    ap.add_argument("--bin", default="bin/indecis-ocr")
     ap.add_argument("--det", required=True)
     ap.add_argument("--model", required=True)
     ap.add_argument("--lm", default="")
-    ap.add_argument("--extra", default="", help="more flags for indecis ocr page, space-separated")
+    ap.add_argument("--extra", default="", help="more flags for indecis-ocr page, space-separated")
     ap.add_argument("--dpi", type=int, default=200)
-    ap.add_argument("--pdf", action="store_true", help="give indecis the PDF pages themselves: it reads their text layer when sound")
+    ap.add_argument("--pdf", action="store_true", help="give indecis-ocr the PDF pages themselves: it reads their text layer when sound")
     ap.add_argument("--batch", type=int, default=40)
     ap.add_argument("--procs", type=int, default=3)
     a = ap.parse_args()
@@ -65,7 +65,7 @@ def main():
             todo.append((r["page_id"], src))
     print(f"{len(todo)} pages to read", file=sys.stderr)
 
-    cmd = [a.indecis, "ocr", "page", "-format", "html", "-det", a.det, "-model", a.model]
+    cmd = [a.bin, "page", "-format", "html", "-det", a.det, "-model", a.model]
     if a.lm:
         cmd += ["-lm", a.lm]
     if a.pdf:

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/bornholm/indecis/ocr"
+	"github.com/bornholm/indecis-ocr/ocr"
 )
 
 // corpus holds paragraphs of running text, one per line of its files.

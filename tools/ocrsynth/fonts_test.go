@@ -8,7 +8,7 @@ import (
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
 
-	"github.com/bornholm/indecis/ocr"
+	"github.com/bornholm/indecis-ocr/ocr"
 )
 
 // TestFaceMetrics: x/image reads the metrics of every font loaded.

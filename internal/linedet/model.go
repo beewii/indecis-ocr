@@ -16,7 +16,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/bornholm/indecis/internal/convnet"
+	"github.com/bornholm/indecis-ocr/internal/convnet"
 	"github.com/bornholm/indecis/optim"
 	"github.com/bornholm/indecis/safetensors"
 )

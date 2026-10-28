@@ -46,7 +46,7 @@ Acceptance: parity with the fixtures (1e-5) and, locally, with onnxruntime on In
 - Line preprocessing in Go: crop with padding, light-on-dark detection, area and bilinear resizing, ink map.
 - `ocr.Recognizer`: `ReadLine(img, box)`, `ReadLines`, parallel over lines.
 - Metrics: character and word error rates (CER, WER), on an evaluation file (JSONL: image, box, text).
-- `indecis ocr read` and `indecis ocr eval`.
+- `indecis-ocr read` and `indecis-ocr eval`.
 
 Acceptance: on sample lines, the Go path with Indra's weights reads what Indra's Python reads.
 
@@ -57,7 +57,7 @@ Acceptance: on sample lines, the Go path with Indra's weights reads what Indra's
 - Training-step parity with PyTorch on the tiny model (gradients, clipping, AdamW).
 - Normalization `layer` (LayerNorm over channels, per step): BatchNorm with masked widths depends on the batch; the trained model keeps the same inference code.
 - Loop: batches grouped by width, warmup then cosine decay, clipping, checkpoints, reductions in fixed order (same model whatever the number of cores).
-- `indecis ocr train`.
+- `indecis-ocr train`.
 
 Acceptance: step parity with PyTorch; a small set learned to a CER of 0.
 
@@ -97,7 +97,7 @@ Indra's `det.onnx` (91 k parameters), read from its graph: the page in gray, lon
 - Targets, DBNet style: the line boxes shrunk to their core, a picture mask.
 - Training pages: born-digital PDFs (line boxes from the text layer, `ocrpdf` already cuts them), synthetic pages composed of rendered paragraphs with the line generator's damage, DocLayNet (CDLA-Permissive-1.0) for figures and tables. HierText (CC BY-SA 4.0) only after a decision on share-alike.
 - Post-processing: threshold, connected components, boxes grown back, deskew; reading order by XY-cut first.
-- `ocr.ReadPage`, `indecis ocr page`.
+- `ocr.ReadPage`, `indecis-ocr page`.
 - Measures: line detection F1 at IoU 0.5 on HAL pages, and end-to-end CER of a page (its text in reading order against the text layer).
 
 ### P10. Indra's benchmarks

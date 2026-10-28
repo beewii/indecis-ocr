@@ -3,7 +3,7 @@ package ocr
 import (
 	"testing"
 
-	"github.com/bornholm/indecis/internal/pdf"
+	"github.com/bornholm/indecis-ocr/internal/pdf"
 )
 
 // word lays out text from x on the baseline y, 10-point glyphs 5 points

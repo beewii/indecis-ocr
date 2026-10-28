@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bornholm/indecis/internal/linerec"
+	"github.com/bornholm/indecis-ocr/internal/linerec"
 )
 
 func pageLines(t *testing.T) []ShardLine {

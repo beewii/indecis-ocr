@@ -1,0 +1,13 @@
+# Parity oracle and data tools: test fixtures from a PyTorch reference,
+# comparisons with Indra OCR, line sets from public datasets.
+# The Go library does not depend on it.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+safetensors
+numpy
+pillow
+onnx
+onnxruntime
+opencv-python-headless
+pyarrow
+scipy

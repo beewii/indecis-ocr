@@ -1,5 +1,5 @@
 """The characters of an extended recognizer: a model's vocabulary, in its
-order (its symbols keep their ids, see indecis ocr train -extend), then the
+order (its symbols keep their ids, see indecis-ocr train -extend), then the
 letters of the Latin, Cyrillic and Greek scripts seen at least -min times
 in the given texts, then a fixed list of letters and signs the texts
 rarely hold (Vietnamese, Romanian and West African letters, circled

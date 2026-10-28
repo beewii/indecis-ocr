@@ -15,17 +15,17 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bornholm/indecis/internal/charlm"
-	"github.com/bornholm/indecis/internal/linedet"
-	"github.com/bornholm/indecis/internal/linerec"
+	"github.com/bornholm/indecis-ocr/internal/charlm"
+	"github.com/bornholm/indecis-ocr/internal/linedet"
+	"github.com/bornholm/indecis-ocr/internal/linerec"
+	"github.com/bornholm/indecis-ocr/ocr"
 	"github.com/bornholm/indecis/linalg"
-	"github.com/bornholm/indecis/ocr"
 	"github.com/bornholm/indecis/safetensors"
 )
 
 func runOCR(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: indecis ocr read|page|eval|train|shard|train-det|eval-det|lm [options] (indecis ocr <command> -h)")
+		return fmt.Errorf("usage: indecis-ocr read|page|eval|train|shard|train-det|eval-det|lm [options] (indecis-ocr <command> -h)")
 	}
 	switch args[0] {
 	case "read":
@@ -54,7 +54,7 @@ func runOCRRead(args []string) error {
 	boxFlag := fs.String("box", "", "line box x0,y0,x1,y1 in pixels (default: the image is one line)")
 	ro := recognizerFlags(fs, 0.5)
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: indecis ocr read -model dir [-box x0,y0,x1,y1] image...")
+		fmt.Fprintln(os.Stderr, "usage: indecis-ocr read -model dir [-box x0,y0,x1,y1] image...")
 		fs.PrintDefaults()
 	}
 	fs.Parse(args)
@@ -417,7 +417,7 @@ func recognizerFlags(fs *flag.FlagSet, retry float64) *recognizerOpts {
 	d := ocr.DefaultLM()
 	return &recognizerOpts{
 		int8:  fs.Bool("int8", true, "int8 computation if the processor allows it"),
-		lm:    fs.String("lm", "", "character language model (indecis ocr lm) to decode uncertain lines"),
+		lm:    fs.String("lm", "", "character language model (indecis-ocr lm) to decode uncertain lines"),
 		alpha: fs.Float64("lm-alpha", d.Alpha, "weight of the language model"),
 		beta:  fs.Float64("lm-beta", d.Beta, "bonus per character"),
 		gate:  fs.Float64("lm-gate", float64(d.Gate), "lines read at least this surely skip the language model"),
@@ -524,7 +524,7 @@ func runOCRPage(args []string) error {
 	ocrLayer := fs.Bool("ocr-layer", false, "with -text-layer: also use the invisible text layer an OCR engine put over a scanned page, rather than reading the page")
 	dpi := fs.Int("dpi", 200, "resolution of the PDF pages rendered by pdftoppm (pages with no sound text layer, and the ink check)")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: indecis ocr page -det dir -model dir [options] image|pdf...")
+		fmt.Fprintln(os.Stderr, "usage: indecis-ocr page -det dir -model dir [options] image|pdf...")
 		fs.PrintDefaults()
 	}
 	fs.Parse(args)

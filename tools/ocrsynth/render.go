@@ -16,7 +16,7 @@ import (
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 
-	"github.com/bornholm/indecis/ocr"
+	"github.com/bornholm/indecis-ocr/ocr"
 )
 
 // generator draws synthetic lines. One per worker: the face cache is not

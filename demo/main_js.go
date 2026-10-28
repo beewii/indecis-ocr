@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/bornholm/indecis"
-	"github.com/bornholm/indecis/ocr"
+	"github.com/bornholm/indecis-ocr/ocr"
 )
 
 const modelsDir = "/models"

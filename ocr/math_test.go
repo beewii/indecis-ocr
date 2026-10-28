@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bornholm/indecis/internal/pdf"
+	"github.com/bornholm/indecis-ocr/internal/pdf"
 )
 
 // mg is a glyph of a formula: its text, font, origin, size and advance.

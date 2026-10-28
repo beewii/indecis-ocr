@@ -26,7 +26,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bornholm/indecis/ocr"
+	"github.com/bornholm/indecis-ocr/ocr"
 )
 
 func main() {

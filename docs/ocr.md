@@ -1,16 +1,16 @@
 # Reading text lines (OCR)
 
-indecis reads printed text from images with two small models that it trains and runs in Go, on CPU: a line detector (91 k parameters) finds the lines of a page, a recognizer (1 M parameters) reads each line.
+indecis-ocr reads printed text from images with two small models that it trains and runs in Go with [indecis](https://github.com/bornholm/indecis), on CPU: a line detector (91 k parameters) finds the lines of a page, a recognizer (1 M parameters) reads each line.
 
 The architecture is that of [Indra OCR](https://github.com/datalab-to/indra)'s recognizer, read from its ONNX graph: the line resized to 32 pixels high in a window of three line heights, one step every 4 pixels, a context branch over the window's rows, ten depthwise blocks, a CTC head. indecis trains its own weights: Indra's are under a license that forbids competing with Datalab's API, and are only used locally, as a reference.
 
 ## Reading
 
 ```bash
-indecis ocr page -det det -model rec page.png               # a whole page: its lines, top to bottom
-indecis ocr page -det det -model rec doc.pdf                # each page of a PDF: its text layer when sound, else read
-indecis ocr read -model rec line.png                        # an image holding one line
-indecis ocr read -model rec -box 120,340,980,372 page.png   # a line of a page
+indecis-ocr page -det det -model rec page.png               # a whole page: its lines, top to bottom
+indecis-ocr page -det det -model rec doc.pdf                # each page of a PDF: its text layer when sound, else read
+indecis-ocr read -model rec line.png                        # an image holding one line
+indecis-ocr read -model rec -box 120,340,980,372 page.png   # a line of a page
 ```
 
 ```go
@@ -37,7 +37,7 @@ Character error rate (CER) on lines cut the same way for both engines, against I
 | HierText, photographed text (validation split) | 3,000 | **9.17%** | 11.95% |
 | SROIE receipts, scanned (in capitals) | 2,000 | **2.95%** | 3.04% |
 
-Both read the reference boxes once. `indecis ocr page` reads again, from boxes a little shifted, grown and shrunk, the lines read less surely (`-retry 0.5`, `ocr.WithRetry`): on these sets, it brings French PDFs from 0.58% to 0.38% with recognizer v7 (Indra, read the same way, from 0.60% to 0.46%).
+Both read the reference boxes once. `indecis-ocr page` reads again, from boxes a little shifted, grown and shrunk, the lines read less surely (`-retry 0.5`, `ocr.WithRetry`): on these sets, it brings French PDFs from 0.58% to 0.38% with recognizer v7 (Indra, read the same way, from 0.60% to 0.46%).
 
 v8 and v7 learned from CORD's training receipts, FONDUE's old printed catalogs and HierText's training photographs (other documents than those measured, but of the same kinds): its CORD, old-print and HierText numbers favour it.
 
@@ -65,7 +65,7 @@ int8 changes no rate by more than 0.02 point. Reading a line 800 pixels wide on 
 
 ### Pages
 
-The detector follows Indra's `det.onnx` (same 90,568 parameters): a stride-2 stem, four stages of MobileNet blocks, an FPN merged at stride 4, and three maps at stride 2, the line cores and, from each core pixel, the distances to the line's top and bottom. Pages are read with their longer side at 1,024 pixels, again larger when the lines come out small. `indecis ocr page` first straightens a slanted page (`ocr.Deskew`, up to 8°: the angle at which the ink is most concentrated on rows, unless each half of the page is level on its own, as two columns set at different heights are); a line tilted by its height over its length would otherwise be cut by its box. On Omni Parse Bench's pages turned by 2°, it took the share of text tests passed from 33% to 56%. Lines come in reading order, by recursive XY-cut (columns before rows when a gutter is wider than the gaps between blocks, or, narrower, between two columns of text; short cells facing each other row by row, as a receipt's labels and amounts, read row by row), and `Paragraphs` groups them.
+The detector follows Indra's `det.onnx` (same 90,568 parameters): a stride-2 stem, four stages of MobileNet blocks, an FPN merged at stride 4, and three maps at stride 2, the line cores and, from each core pixel, the distances to the line's top and bottom. Pages are read with their longer side at 1,024 pixels, again larger when the lines come out small. `indecis-ocr page` first straightens a slanted page (`ocr.Deskew`, up to 8°: the angle at which the ink is most concentrated on rows, unless each half of the page is level on its own, as two columns set at different heights are); a line tilted by its height over its length would otherwise be cut by its box. On Omni Parse Bench's pages turned by 2°, it took the share of text tests passed from 33% to 56%. Lines come in reading order, by recursive XY-cut (columns before rows when a gutter is wider than the gaps between blocks, or, narrower, between two columns of text; short cells facing each other row by row, as a receipt's labels and amounts, read row by row), and `Paragraphs` groups them.
 
 Lines found at IoU 0.5 (F1), and end-to-end CER of the reference lines (a missed line counts as read empty), against Indra's detector and recognizer (its decoding re-implemented over its ONNX file):
 
@@ -84,7 +84,7 @@ Training it on HierText's photographs (v7, v8) helped photographs (F1 0.564 to 0
 
 ### PDF text layer
 
-A born-digital PDF holds its text: `indecis ocr page` reads it from the file rather than from the page's image, with no recognition errors and in about half a second a page. `internal/pdf` reads the files in Go with no dependency (so in WebAssembly too): cross-reference tables and streams, rebuilt from the objects when broken, object streams, the usual filters, files encrypted with an empty user password (RC4, AES-128 and AES-256), and fonts of every kind for what their codes stand for (ToUnicode maps, encodings and their differences, the Adobe Glyph List and the names of TeX's math fonts, the cmap of embedded TrueType fonts) and how wide they are (the 14 standard fonts' metrics from Adobe's AFM files). `ocr.PDF.TextLayer` groups the characters into lines: on a baseline, in the order the page draws them, joined where a page draws a line in pieces, cut at gaps of 1.5 em and at narrower gutters that the lines around also leave blank; spaces where a gap passes 0.15 em (TeX draws none), accents drawn over their letter combined with it, ligatures spelled out, a page set sideways turned upright.
+A born-digital PDF holds its text: `indecis-ocr page` reads it from the file rather than from the page's image, with no recognition errors and in about half a second a page. `internal/pdf` reads the files in Go with no dependency (so in WebAssembly too): cross-reference tables and streams, rebuilt from the objects when broken, object streams, the usual filters, files encrypted with an empty user password (RC4, AES-128 and AES-256), and fonts of every kind for what their codes stand for (ToUnicode maps, encodings and their differences, the Adobe Glyph List and the names of TeX's math fonts, the cmap of embedded TrueType fonts) and how wide they are (the 14 standard fonts' metrics from Adobe's AFM files). `ocr.PDF.TextLayer` groups the characters into lines: on a baseline, in the order the page draws them, joined where a page draws a line in pieces, cut at gaps of 1.5 em and at narrower gutters that the lines around also leave blank; spaces where a gap passes 0.15 em (TeX draws none), accents drawn over their letter combined with it, ligatures spelled out, a page set sideways turned upright.
 
 The layer is used when it is the page's text, as Indra checks it: not when more than 5% of the characters are drawn invisibly (an OCR layer over a scan), more than 0.5% have no text or 5% are glyphs of no character (a broken font map), or more than 3% of the lines have no ink under them in the page rendered (hidden text). Pages without a sound layer are rendered by poppler's `pdftoppm` and read; on pages with one, lines that the detector finds where the layer has no text (text in a picture) are read too. On Omni Parse Bench, reading the layers took Latin printed pages from 61.9 to 67.7 (Indra 67.9), and all text tests from 28.5 to 39.0; reading a table's cells whole (below) took them to 68.1. Poppler's own layer (`pdftotext`), used on every PDF page that has one, reaches 69.3, from blocks that keep table cells and captions together, and from the OCR layers of some scans, which indecis reads rather than trusts. `-ocr-layer` (`TextLayer.TrustOCR`) uses them: on the 117 pages that carry one, the OCR layer passes 38 tests that indecis's reading fails and fails 46 it passes, so it stays off.
 
@@ -102,13 +102,13 @@ Fonts whose names and ToUnicode maps follow another encoding are read by slot: m
 
 ### Language model
 
-Uncertain lines (one step below 0.9) can be decoded with a character language model: a CTC prefix beam search whose score adds 0.2·log P of each new character and 1 per character. The model is a 6-gram with Witten-Bell smoothing (`indecis ocr lm`), over Wikipedia and the email corpora, plus the texts of CORD's training receipts, repeated: domain text counts more than volume. It sees quotes, dashes, bullets and boxes, and digits (superscripts and subscripts included) as one class each, so that it has no say where only the glyph's shape decides: without that, it turned "•" into "*" and curly quotes into straight ones.
+Uncertain lines (one step below 0.9) can be decoded with a character language model: a CTC prefix beam search whose score adds 0.2·log P of each new character and 1 per character. The model is a 6-gram with Witten-Bell smoothing (`indecis-ocr lm`), over Wikipedia and the email corpora, plus the texts of CORD's training receipts, repeated: domain text counts more than volume. It sees quotes, dashes, bullets and boxes, and digits (superscripts and subscripts included) as one class each, so that it has no say where only the glyph's shape decides: without that, it turned "•" into "*" and curly quotes into straight ones.
 
 Version 4 adds 800 kB of Wikipedia in each of 39 more languages, for the 680 characters of recognizer v7. Contexts seen fewer than five times are left out with their n-grams (`-min 5`): 69 MB rather than 172, for the same error rates within 0.1 point.
 
 ```bash
-indecis ocr lm -text 'wiki_fr.txt,wiki_en.txt,receipts.txt,wiki-multi/*.txt' -order 6 -min 5 -out lm.bin
-indecis ocr page -det det -model rec -lm lm.bin page.png
+indecis-ocr lm -text 'wiki_fr.txt,wiki_en.txt,receipts.txt,wiki-multi/*.txt' -order 6 -min 5 -out lm.bin
+indecis-ocr page -det det -model rec -lm lm.bin page.png
 ```
 
 Its weights were set on held-out sets (3,000 lines of other HAL PDFs, CORD's test split). With recognizer v3, it took CORD from 4.43% to 3.66% and SROIE from 4.44% to 3.66%, French PDFs from 0.75% to 0.65%, English ones barely (0.36% to 0.35%). It costs about 3 ms per uncertain line of 400 pixels on one core.
@@ -131,12 +131,12 @@ Share of the text tests passed, on the 2,777 pages read (160 pages could not be 
 
 With recognizer v8, detector v11 and the language model version 4 (the turned pages measured with recognizer v7 and detector v6), formulas written as LaTeX (`-math`, see below). Reading the text layers' formulas took all text tests from 39.3 to 64.1, ahead of Indra (59.1) and PaddleOCR-VL (60.7); it changed no other test. The Latin printed slice holds 13 more tests than before, on pages whose text layer is now trusted. The benchmark tags a page by its main script: 73 of the "Latin" image pages' tests are Chinese, Kannada, Malayalam, Gurmukhi, Korean or Georgian text, which Indra reads with recognizers of those scripts and indecis cannot. On the tests in the scripts it reads, indecis passes more than Indra (PaddleOCR-VL 66.4), on image pages as on all pages. indecis passes far more than Tesseract and stays behind Indra. The whole benchmark is out of its reach in places: math on scanned pages, handwriting, scripts other than Latin, Greek and Cyrillic. On Latin printed pages, most failures are text partly found, lines cut short or broken into pieces by the detector on faint photocopies and typewritten forms; a quarter are a sentence one or two characters off.
 
-`indecis ocr page` turns a page scanned sideways or upside down upright first (`ocr.Orient`): it reads the page's twelve widest lines as it is and, unless they read surely, turned by each quarter, and keeps the way whose characters the recognizer is surest of. An upright page costs the reading of those lines; a turned one, three more detections.
+`indecis-ocr page` turns a page scanned sideways or upside down upright first (`ocr.Orient`): it reads the page's twelve widest lines as it is and, unless they read surely, turned by each quarter, and keeps the way whose characters the recognizer is surest of. An upright page costs the reading of those lines; a turned one, three more detections.
 
 ## Measuring
 
 ```bash
-indecis ocr eval -model dir -data lines.jsonl -by source -errors errors.jsonl
+indecis-ocr eval -model dir -data lines.jsonl -by source -errors errors.jsonl
 ```
 
 A line set is a JSONL file (`image`, `box`, `text`, `meta`; without a box the image is the line) or a shard. `-fold-case` compares in capitals, for references transcribed in capitals.
@@ -144,9 +144,9 @@ A line set is a JSONL file (`image`, `box`, `text`, `meta`; without a box the im
 ## Training
 
 ```bash
-indecis ocr train -train 'synth/*.lines,real/*.lines' -val val.lines -out model -steps 20000 -batch 64
+indecis-ocr train -train 'synth/*.lines,real/*.lines' -val val.lines -out model -steps 20000 -batch 64
 ```
 
-Training reads shards: lines already cut, as the recognizer reads them. `tools/ocrsynth` renders synthetic lines (free fonts, French and English text, generated amounts, dates and references, damage of scans and faxes), `tools/ocrsynth/ocrpdf` cuts the lines of born-digital PDFs with their text layer as ground truth, and `indecis ocr shard` turns a JSONL line set into a shard. The sources and their licenses are in [ocr-data.md](ocr-data.md).
+Training reads shards: lines already cut, as the recognizer reads them. `tools/ocrsynth` renders synthetic lines (free fonts, French and English text, generated amounts, dates and references, damage of scans and faxes), `tools/ocrsynth/ocrpdf` cuts the lines of born-digital PDFs with their text layer as ground truth, and `indecis-ocr shard` turns a JSONL line set into a shard. The sources and their licenses are in [ocr-data.md](ocr-data.md).
 
 The gradients of a batch are summed over 16 fixed slices, in order: a run gives the same model whatever the number of cores.

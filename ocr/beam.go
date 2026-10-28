@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/bornholm/indecis/internal/charlm"
-	"github.com/bornholm/indecis/internal/linerec"
+	"github.com/bornholm/indecis-ocr/internal/charlm"
+	"github.com/bornholm/indecis-ocr/internal/linerec"
 	"github.com/bornholm/indecis/linalg"
 )
 
@@ -33,11 +33,11 @@ func DefaultLM() LMOptions {
 	return LMOptions{Alpha: 0.2, Beta: 1.0, Beam: 4, Top: 3, Gate: 0.9}
 }
 
-// LanguageModel is a character language model (indecis ocr lm).
+// LanguageModel is a character language model (indecis-ocr lm).
 type LanguageModel = charlm.Model
 
 // LoadLanguageModel reads a character language model written by
-// `indecis ocr lm`.
+// `indecis-ocr lm`.
 func LoadLanguageModel(path string) (*LanguageModel, error) { return charlm.Load(path) }
 
 // WithLanguageModel decodes uncertain lines with a character language

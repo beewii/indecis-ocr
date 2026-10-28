@@ -9,7 +9,7 @@ make serve  # la version tout navigateur, sur http://127.0.0.1:8076
 
 ## Les modèles
 
-Trois fichiers, produits par la branche `feat/ocr` d'[indecis](https://github.com/Bornholm/indecis) (voir `docs/ocr.md`) :
+Trois fichiers, produits par la bibliothèque de ce dépôt (voir [`docs/ocr.md`](../docs/ocr.md)) :
 
 | | Rôle | Taille |
 | --- | --- | --- |
