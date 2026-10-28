@@ -26,7 +26,8 @@ type LayoutLine struct {
 	Box   Box    `json:"box"`
 	Text  string `json:"text"`
 	Style *Style `json:"style,omitempty"`
-	Bold  bool   `json:"bold,omitempty"` // a line read on the image, set in bold (MarkBold)
+	Bold  bool   `json:"bold,omitempty"`  // a line read on the image, set in bold (MarkBold)
+	Words []Word `json:"words,omitempty"` // a line read on the image: its words
 }
 
 // Layout makes the layout of a page of w×h pixels, from its lines in
@@ -35,18 +36,25 @@ type LayoutLine struct {
 // PDF page) that a figure holds are left out: they are its text, as are
 // all the lines within a figure found on the image (FindFigures: a chart
 // drawn with vectors, its labels). A line read on the image is cut where
-// a rule down crosses it: a table's cells.
+// a rule down crosses it, and at a wide blank between its characters that
+// lines above or below it leave blank too: a table's cells, with or
+// without rules.
 func Layout(page, w, h int, boxes []Box, lines []Line, figures []Figure, rules []Box) PageLayout {
 	p := PageLayout{Page: page, Width: float64(w), Height: float64(h), Figures: figures, Rules: rules}
+	gaps := make([][][2]float64, len(lines))
+	for i, l := range lines {
+		if l.Style == nil {
+			gaps[i] = charGaps(boxes[i], l)
+		}
+	}
 	for i, l := range lines {
 		b := boxes[i]
 		if insideFigure(b, figures, l.Style == nil) {
 			continue
 		}
 		if l.Style == nil && len(l.Chars) > 0 {
-			for _, piece := range cutAtRules(b, l, rules) {
-				p.Lines = append(p.Lines, piece)
-			}
+			cuts := append(ruleCuts(b, rules), columnCuts(i, gaps, boxes)...)
+			p.Lines = append(p.Lines, cutLine(b, l, cuts)...)
 			continue
 		}
 		p.Lines = append(p.Lines, LayoutLine{Box: b, Text: l.Text, Style: l.Style})
@@ -54,22 +62,86 @@ func Layout(page, w, h int, boxes []Box, lines []Line, figures []Figure, rules [
 	return p
 }
 
-// cutAtRules cuts a line read on an image where rules down cross it,
-// between its characters.
-func cutAtRules(b Box, l Line, rules []Box) []LayoutLine {
+// A Word is a word of a line read on an image, and where it is across:
+// MarkBold weighs each.
+type Word struct {
+	Text   string  `json:"text"`
+	X0, X1 float64 `json:"-"`
+	Bold   bool    `json:"bold,omitempty"`
+}
+
+// ruleCuts are where rules down cross a line (box b), running past it over
+// and under it: a letter's stem does not.
+func ruleCuts(b Box, rules []Box) []float64 {
 	h := b.Y1 - b.Y0
 	var cuts []float64
 	for _, r := range rules {
 		x := (r.X0 + r.X1) / 2
-		// A table's rule runs past the line, over and under it: a letter's
-		// stem does not.
 		if r.Y1-r.Y0 >= ruleAspect*(r.X1-r.X0) && r.Y0 <= b.Y0-0.25*h && r.Y1 >= b.Y1+0.25*h && x > b.X0+0.5*h && x < b.X1-0.5*h {
 			cuts = append(cuts, x)
 		}
 	}
-	if len(cuts) == 0 {
-		return []LayoutLine{{Box: b, Text: l.Text}}
+	return cuts
+}
+
+// cellGap is the narrowest blank between two cells of a table with no
+// rules, in line heights; alignedLines the lines near that must leave the
+// same blank.
+const (
+	cellGap      = 1.0
+	alignedLines = 2
+)
+
+// charGaps are the blanks of a line read on an image, cellGap line heights
+// wide at least, between its characters.
+func charGaps(b Box, l Line) [][2]float64 {
+	h := b.Y1 - b.Y0
+	var out [][2]float64
+	last := math.Inf(-1)
+	for _, c := range l.Chars {
+		if strings.TrimSpace(c.Text) == "" {
+			continue
+		}
+		if c.X0-last >= cellGap*h && !math.IsInf(last, -1) {
+			out = append(out, [2]float64{last, c.X0})
+		}
+		last = max(last, c.X1)
 	}
+	return out
+}
+
+// columnCuts are the middles of the blanks of line i that alignedLines
+// other lines near it (eight line heights over or under) leave blank too,
+// across them or at their end: a column's edge, not a gap between words.
+func columnCuts(i int, gaps [][][2]float64, boxes []Box) []float64 {
+	b := boxes[i]
+	h := b.Y1 - b.Y0
+	var cuts []float64
+	for _, g := range gaps[i] {
+		m := (g[0] + g[1]) / 2
+		n := 0
+		for j, o := range boxes {
+			if j == i || math.Abs((o.Y0+o.Y1)/2-(b.Y0+b.Y1)/2) > 8*h {
+				continue
+			}
+			aligned := o.X1 <= m && o.X1 >= g[0]-2*h || o.X0 >= m && o.X0 <= g[1]+2*h // a cell's piece either side
+			for _, og := range gaps[j] {
+				aligned = aligned || og[0] < m && og[1] > m
+			}
+			if aligned {
+				n++
+			}
+		}
+		if n >= alignedLines {
+			cuts = append(cuts, m)
+		}
+	}
+	return cuts
+}
+
+// cutLine cuts a line read on an image at the given x, between its
+// characters, into pieces with their words.
+func cutLine(b Box, l Line, cuts []float64) []LayoutLine {
 	sort.Float64s(cuts)
 	var out []LayoutLine
 	for k := 0; k <= len(cuts); k++ {
@@ -81,18 +153,36 @@ func cutAtRules(b Box, l Line, rules []Box) []LayoutLine {
 			hi = cuts[k]
 		}
 		var sb strings.Builder
+		var words []Word
 		x0, x1 := math.Inf(1), math.Inf(-1)
+		inWord := false
 		for _, c := range l.Chars {
-			if m := center(c); m >= lo && m < hi {
-				sb.WriteString(c.Text)
-				if strings.TrimSpace(c.Text) != "" {
-					x0, x1 = min(x0, c.X0), max(x1, c.X1)
-				}
+			if m := center(c); m < lo || m >= hi {
+				continue
 			}
+			sb.WriteString(c.Text)
+			if strings.TrimSpace(c.Text) == "" {
+				inWord = false
+				continue
+			}
+			x0, x1 = min(x0, c.X0), max(x1, c.X1)
+			if !inWord {
+				words = append(words, Word{X0: c.X0, X1: c.X1})
+				inWord = true
+			}
+			w := &words[len(words)-1]
+			w.Text += c.Text
+			w.X1 = max(w.X1, c.X1)
 		}
-		if t := strings.TrimSpace(sb.String()); t != "" {
-			out = append(out, LayoutLine{Box: Box{max(b.X0, x0), b.Y0, min(b.X1, x1), b.Y1}, Text: NormalizeText(t)})
+		t := strings.TrimSpace(sb.String())
+		if t == "" {
+			continue
 		}
+		piece := LayoutLine{Box: Box{max(b.X0, x0), b.Y0, min(b.X1, x1), b.Y1}, Text: NormalizeText(t), Words: words}
+		if len(cuts) == 0 {
+			piece.Box, piece.Text = b, l.Text
+		}
+		out = append(out, piece)
 	}
 	return out
 }
@@ -183,6 +273,7 @@ type mdLine struct {
 	text  string
 	style *Style
 	bold  bool    // read on the image, in bold
+	words []Word  // read on the image: its words, some maybe in bold
 	rel   float64 // its size, × the body text's
 }
 
@@ -223,7 +314,7 @@ func (d *mdDoc) lines(pages []PageLayout) {
 			if running[[2]int{pi, li}] {
 				continue
 			}
-			m := mdLine{id: id, box: l.Box, text: strings.TrimSpace(l.Text), style: l.Style, bold: l.Bold, rel: 1}
+			m := mdLine{id: id, box: l.Box, text: strings.TrimSpace(l.Text), style: l.Style, bold: l.Bold, words: l.Words, rel: 1}
 			switch {
 			case l.Style != nil && d.body > 0:
 				m.rel = math.Round(l.Style.Size*2) / 2 / d.body
@@ -794,10 +885,27 @@ func joinLines(s, next string) string {
 // inline is the block's text in Markdown: escaped, its list mark left out,
 // bold, italic and code marked when styles.
 func (b *block) inline(withMath, styles bool) string {
+	// A paragraph read on an image with many words in bold is in bold: the
+	// weight of a word alone is a noisy measure.
+	words, bold := 0, 0
+	for _, l := range b.lines {
+		for _, w := range l.words {
+			if len([]rune(w.Text)) >= 3 {
+				words++
+				if w.Bold || l.bold {
+					bold++
+				}
+			}
+		}
+	}
+	allBold := words >= 6 && 10*bold >= 4*words
 	var spans []Span
 	for k, l := range b.lines {
 		ls := []Span{{Text: l.text}}
-		ls[0].Bold = l.bold && styles
+		ls[0].Bold = (l.bold || allBold && l.style == nil) && styles
+		if l.style == nil && styles && !l.bold && !allBold && someBold(l.words) {
+			ls = wordSpans(l.words)
+		}
 		if l.style != nil && styles {
 			if len(l.style.Spans) > 0 {
 				ls = append([]Span(nil), l.style.Spans...)
@@ -1013,4 +1121,31 @@ func cellText(s string, withMath bool) string {
 	}
 	sb.WriteString(strings.ReplaceAll(s[at:], "|", `\|`))
 	return sb.String()
+}
+
+func someBold(words []Word) bool {
+	for _, w := range words {
+		if w.Bold {
+			return true
+		}
+	}
+	return false
+}
+
+// wordSpans are the words of a line read on an image as spans, the words
+// in bold together.
+func wordSpans(words []Word) []Span {
+	var spans []Span
+	for _, w := range words {
+		t := NormalizeText(w.Text)
+		if n := len(spans); n > 0 && spans[n-1].Bold == w.Bold {
+			spans[n-1].Text += " " + t
+			continue
+		}
+		if n := len(spans); n > 0 {
+			t = " " + t
+		}
+		spans = append(spans, Span{Text: t, spanStyle: spanStyle{Bold: w.Bold}})
+	}
+	return spans
 }

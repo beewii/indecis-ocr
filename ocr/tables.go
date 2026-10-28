@@ -2,6 +2,7 @@ package ocr
 
 import (
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -140,11 +141,16 @@ func findTables(lines []mdLine, rules []Box, h float64) []*mdTable {
 		regions = append(regions, tableRegion{box: union(outer), across: outer})
 	}
 	var out []*mdTable
+	inTable := map[int]bool{}
 	for _, r := range regions {
 		if t := r.table(lines, h); t != nil {
 			out = append(out, t)
+			for _, i := range t.lines {
+				inTable[i] = true
+			}
 		}
 	}
+	out = append(out, looseTables(lines, inTable, h)...)
 	return out
 }
 
@@ -253,7 +259,7 @@ func (r tableRegion) table(lines []mdLine, h float64) *mdTable {
 		l := lines[i]
 		cy := (l.box.Y0 + l.box.Y1) / 2
 		bd := band(baseline(l))
-		if bd != lastBand || !byBand && cy-lastY > 0.6*h {
+		if len(rows) == 0 || bd != lastBand || !byBand && cy-lastY > 0.6*h {
 			rows = append(rows, make([][]int, len(cols)))
 			bands = append(bands, bd)
 			if !byBand {
@@ -336,7 +342,7 @@ func (r tableRegion) table(lines []mdLine, h float64) *mdTable {
 	if float64(filled) < minFilled*float64(len(rows)*len(cols)) || multi < 2 || chart(lines, t.lines, b, h) {
 		return nil
 	}
-	if prose(lines, rows) || crowded(rows) && (!t.ruled || numeric(lines, t.lines)) {
+	if prose(lines, rows) || crowded(rows) && (!t.ruled || numeric(lines, t.lines)) || numeric(lines, t.lines) && stackedTicks(lines, rows) >= 2 {
 		return nil
 	}
 	t.cells = rows
@@ -663,3 +669,188 @@ func numeric(lines []mdLine, in []int) bool {
 	}
 	return 2*nums >= words
 }
+
+// Tables with no rules.
+const (
+	minLooseRows   = 3   // rows of two cells or more, at least
+	looseRowGap    = 2.0 // the most blank between two rows, in line heights
+	maxLooseWords  = 5.0 // the most words a cell holds on average (more: columns of running text)
+	minLooseFilled = 0.6 // the least share of its cells holding text
+)
+
+// looseTables finds the tables drawn with no rules, among the lines not
+// taken: runs of rows of two cells or more, cellGap line heights apart,
+// one under the other, whose cells hold a few words each (columns of
+// running text side by side hold more). A row of one cell between two such
+// rows (a cell's next line, a row's label) goes in the table too.
+func looseTables(lines []mdLine, taken map[int]bool, h float64) []*mdTable {
+	var idx []int
+	for i := range lines {
+		if !taken[i] {
+			idx = append(idx, i)
+		}
+	}
+	mid := func(i int) float64 { return (lines[i].box.Y0 + lines[i].box.Y1) / 2 }
+	sort.SliceStable(idx, func(a, b int) bool { return mid(idx[a]) < mid(idx[b]) })
+	// Rows: lines side by side, their middles within half a line height.
+	var rows [][]int
+	for _, i := range idx {
+		if n := len(rows); n > 0 && math.Abs(mid(i)-mid(rows[n-1][0])) < 0.5*h {
+			rows[n-1] = append(rows[n-1], i)
+			continue
+		}
+		rows = append(rows, []int{i})
+	}
+	cells := func(row []int) int {
+		var bs []Box
+		for _, i := range row {
+			if !isMark(lines[i].text) { // a bullet set apart from its text is no cell
+				bs = append(bs, lines[i].box)
+			}
+		}
+		if len(bs) == 0 {
+			return 0
+		}
+		sort.Slice(bs, func(a, b int) bool { return bs[a].X0 < bs[b].X0 })
+		n, end := 1, bs[0].X1
+		for _, b := range bs[1:] {
+			if b.X0-end >= cellGap*h {
+				n++
+			}
+			end = max(end, b.X1)
+		}
+		return n
+	}
+	top := func(row []int) float64 {
+		y := math.Inf(1)
+		for _, i := range row {
+			y = min(y, lines[i].box.Y0)
+		}
+		return y
+	}
+	bottom := func(row []int) float64 {
+		y := math.Inf(-1)
+		for _, i := range row {
+			y = max(y, lines[i].box.Y1)
+		}
+		return y
+	}
+	var out []*mdTable
+	for r := 0; r < len(rows); {
+		if cells(rows[r]) < 2 {
+			r++
+			continue
+		}
+		end, multi := r+1, 1
+		for end < len(rows) && top(rows[end])-bottom(rows[end-1]) <= looseRowGap*h {
+			if cells(rows[end]) >= 2 {
+				multi++
+			} else if end+1 >= len(rows) || cells(rows[end+1]) < 2 || top(rows[end+1])-bottom(rows[end]) > looseRowGap*h {
+				break // a row of one cell ends the table unless a row of cells follows
+			}
+			end++
+		}
+		if multi >= minLooseRows {
+			var in []int
+			for _, row := range rows[r:end] {
+				in = append(in, row...)
+			}
+			if wordCount(lines, in) <= maxLooseWords*float64(len(in)) {
+				var bs []Box
+				for _, i := range in {
+					bs = append(bs, lines[i].box)
+				}
+				if t := (tableRegion{box: union(bs)}).table(lines, h); t != nil && looseLike(lines, t) {
+					out = append(out, t)
+				}
+			}
+		}
+		r = end
+	}
+	return out
+}
+
+// wordCount counts the words of lines in.
+func wordCount(lines []mdLine, in []int) float64 {
+	n := 0
+	for _, i := range in {
+		n += len(strings.Fields(lines[i].text))
+	}
+	return float64(n)
+}
+
+// looseLike reports a table with no rules that is one: most of its cells
+// filled (a chart's ticks leave most empty), few of its lines cut by a
+// hyphen at their end or starting with a bullet (running text in narrow
+// columns, a slide's lists), few rows that are equations, few sentences,
+// no cells of three numbers (a chart's ticks).
+func looseLike(lines []mdLine, t *mdTable) bool {
+	cells, filled := 0, 0
+	for _, row := range t.cells {
+		for _, c := range row {
+			cells++
+			if len(c) > 0 {
+				filled++
+			}
+		}
+	}
+	hyphens, bullets := 0, 0
+	for _, i := range t.lines {
+		text := lines[i].text
+		if strings.HasSuffix(text, "-") && len(text) > 2 {
+			if r := []rune(text); unicode.IsLetter(r[len(r)-2]) {
+				hyphens++
+			}
+		}
+		if bulletMark.MatchString(text) {
+			bullets++
+		}
+	}
+	n := float64(len(t.lines))
+	// Displayed equations cut into pieces: rows with "=" or ending with an
+	// equation's number. Sentences: cells of seven words or more.
+	equations, sentences := 0, 0
+	for _, row := range t.cells {
+		last, eq := "", false
+		for _, c := range row {
+			for _, i := range c {
+				eq = eq || strings.Contains(lines[i].text, "=")
+				last = lines[i].text
+				if len(strings.Fields(lines[i].text)) >= 7 {
+					sentences++
+				}
+			}
+		}
+		if eq || equationNumber.MatchString(strings.TrimSpace(last)) {
+			equations++
+		}
+	}
+	return float64(filled) >= minLooseFilled*float64(cells) && float64(hyphens) < 0.1*n && float64(bullets) < 0.15*n &&
+		float64(equations) < 0.25*float64(len(t.cells)) && float64(sentences) <= 0.2*float64(filled) && stackedTicks(lines, t.cells) < 2
+}
+
+// stackedTicks counts the cells of three numbers or more: a chart's axis,
+// its ticks stacked in one cell.
+func stackedTicks(lines []mdLine, rows [][][]int) int {
+	ticks := 0
+	for _, row := range rows {
+		for _, c := range row {
+			nums := 0
+			for _, i := range c {
+				for _, w := range strings.Fields(lines[i].text) {
+					if number.MatchString(w) {
+						nums++
+					}
+				}
+			}
+			if nums >= 3 {
+				ticks++
+			}
+		}
+	}
+	return ticks
+}
+
+var number = regexp.MustCompile(`^[-+−]?\d+([.,]\d+)?%?$`)
+
+var equationNumber = regexp.MustCompile(`^[(\[]\d{1,3}[a-z]?[)\]]$`)

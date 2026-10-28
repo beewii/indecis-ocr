@@ -11,6 +11,7 @@ import (
 // lines read on it, and its figures (pictures, drawings, charts).
 const (
 	boldStem        = 1.35  // a line's stems this many times as thick as the page's, at least: bold
+	boldWord        = 1.3   // a word's stems this many times as thick as its line's other words: bold
 	figureBlocks    = 400   // blocks across the page's longer side, to find figures
 	figureDilate    = 2     // blocks of blank bridged within a figure
 	minFigureFrac   = 0.01  // the least area of a figure, × the page's
@@ -24,8 +25,9 @@ const (
 )
 
 // MarkBold sets Bold on the lines of p read on its image (no style) whose
-// strokes are thicker than the page's other lines: their median run of ink
-// across, against their height, boldStem times the page's median at least.
+// strokes are thicker than the page's other lines (stem), boldStem times
+// the page's median at least;
+// in the other lines, on the words of three letters or more that are.
 // page is the image the boxes are measured on.
 func MarkBold(p *PageLayout, page *image.Gray) {
 	stems := make([]float64, len(p.Lines))
@@ -45,19 +47,58 @@ func MarkBold(p *PageLayout, page *image.Gray) {
 	sort.Float64s(all)
 	med := all[len(all)/2]
 	for i := range p.Lines {
+		l := &p.Lines[i]
 		if stems[i] >= boldStem*med {
-			p.Lines[i].Bold = true
+			l.Bold = true
+			continue
+		}
+		// Words in bold within a line, each weighed on its own: most of
+		// them thick, the line is in bold; else a word stands out when it
+		// is thicker still (a single measure is noisy).
+		ratio := make([]float64, len(l.Words))
+		long, thick := 0, 0
+		for k, w := range l.Words {
+			if len([]rune(w.Text)) < 3 {
+				continue
+			}
+			ratio[k] = stemOf(page, Box{w.X0, l.Box.Y0, w.X1, l.Box.Y1}, 1) / med
+			long++
+			if ratio[k] >= boldStem {
+				thick++
+			}
+		}
+		if long >= 2 && 10*thick >= 6*long {
+			l.Bold = true
+			continue
+		}
+		// A word in bold stands out from the other words of its line.
+		var rs []float64
+		for _, r := range ratio {
+			if r > 0 {
+				rs = append(rs, r)
+			}
+		}
+		if len(rs) < 4 {
+			continue
+		}
+		sort.Float64s(rs)
+		local := rs[len(rs)/2]
+		for k := range l.Words {
+			l.Words[k].Bold = ratio[k] >= boldWord*local && ratio[k] >= boldStem
 		}
 	}
 }
 
-// stem is the median length of the runs of ink across the middle rows of
-// box, over its height: how thick the strokes of its letters are. The ink
-// is what is darker than halfway between the box's paper and its darkest.
-func stem(page *image.Gray, b Box) float64 {
+// stem is how thick the strokes of the letters in box are, over its
+// height. The ink is what is darker than halfway between the box's paper
+// and its darkest.
+func stem(page *image.Gray, b Box) float64 { return stemOf(page, b, 2) }
+
+// stemOf is stem for a box at least wide line heights wide.
+func stemOf(page *image.Gray, b Box, wide int) float64 {
 	r := image.Rect(int(b.X0), int(b.Y0), int(b.X1), int(b.Y1)).Intersect(page.Rect)
 	h := r.Dy()
-	if h < 6 || r.Dx() < 2*h {
+	if h < 6 || r.Dx() < wide*h {
 		return 0
 	}
 	var hist [256]int
@@ -83,26 +124,28 @@ func stem(page *image.Gray, b Box) float64 {
 		return 0
 	}
 	cut := uint8((dark + paper) / 2)
-	var runs []int
-	for y := r.Min.Y + h/4; y < r.Max.Y-h/4; y++ {
-		row := page.Pix[(y-page.Rect.Min.Y)*page.Stride:]
-		run := 0
-		for x := r.Min.X; x <= r.Max.X; x++ {
-			if x < r.Max.X && row[x-page.Rect.Min.X] < cut {
-				run++
+	// The strokes' width: twice the ink's area over its outline (a stroke
+	// w wide and l long has an area of wl and an outline of 2l), whatever
+	// the letters' shapes.
+	ink := func(x, y int) bool {
+		return image.Pt(x, y).In(r) && page.Pix[(y-page.Rect.Min.Y)*page.Stride+x-page.Rect.Min.X] < cut
+	}
+	area, edge := 0, 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if !ink(x, y) {
 				continue
 			}
-			if run > 0 {
-				runs = append(runs, run)
+			area++
+			if !ink(x-1, y) || !ink(x+1, y) || !ink(x, y-1) || !ink(x, y+1) {
+				edge++
 			}
-			run = 0
 		}
 	}
-	if len(runs) < 10 {
+	if edge < 20 {
 		return 0
 	}
-	sort.Ints(runs)
-	return float64(runs[len(runs)/2]) / float64(h)
+	return 2 * float64(area) / float64(edge) / float64(h)
 }
 
 // FindFigures finds the figures of a page image: the regions of ink that

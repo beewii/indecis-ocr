@@ -86,3 +86,33 @@ func TestFindFigures(t *testing.T) {
 		t.Errorf("a photographed page: %d figures", len(figs))
 	}
 }
+
+func TestMarkBoldWord(t *testing.T) {
+	// A line of words, one of them in bold.
+	img, fill := paper(1000, 200)
+	var words []Word
+	x := 20
+	for k := range 6 {
+		stem := 3
+		if k == 2 {
+			stem = 6
+		}
+		b := textLine(fill, x, 50, 24, 5, stem)
+		words = append(words, Word{Text: "abcde", X0: b.X0, X1: b.X1})
+		x = int(b.X1) + 20
+	}
+	p := PageLayout{Lines: []LayoutLine{{Box: Box{20, 50, float64(x), 74}, Text: "abcde abcde abcde abcde abcde abcde", Words: words}}}
+	for i := range 3 { // the page's other lines, regular
+		b := textLine(fill, 20, 100+30*i, 24, 30, 3)
+		p.Lines = append(p.Lines, LayoutLine{Box: b, Text: "une ligne de texte"})
+	}
+	MarkBold(&p, img)
+	if p.Lines[0].Bold {
+		t.Fatal("the whole line in bold")
+	}
+	for k, w := range p.Lines[0].Words {
+		if w.Bold != (k == 2) {
+			t.Errorf("word %d bold %v", k, w.Bold)
+		}
+	}
+}

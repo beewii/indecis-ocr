@@ -108,8 +108,8 @@ func TestFindRules(t *testing.T) {
 	// A line read across a rule down is cut there.
 	l := Line{Text: "ab cd", Chars: []Char{{Text: "a", X0: 260, X1: 270}, {Text: "b", X0: 270, X1: 280}, {Text: " ", X0: 280, X1: 310},
 		{Text: "c", X0: 310, X1: 320}, {Text: "d", X0: 320, X1: 330}}}
-	pieces := cutAtRules(Box{255, 200, 335, 220}, l, rules)
-	if len(pieces) != 2 || pieces[0].Text != "ab" || pieces[1].Text != "cd" {
+	pieces := cutLine(Box{255, 200, 335, 220}, l, ruleCuts(Box{255, 200, 335, 220}, rules))
+	if len(pieces) != 2 || pieces[0].Text != "ab" || pieces[1].Text != "cd" || len(pieces[1].Words) != 1 || pieces[1].Words[0].Text != "cd" {
 		t.Errorf("pieces %+v", pieces)
 	}
 }
@@ -132,5 +132,83 @@ func TestLayerTableEdge(t *testing.T) {
 	out := splitAtFrames(lines, rules)
 	if len(out) != 2 {
 		t.Fatalf("%d pieces, want 2", len(out))
+	}
+}
+
+func TestMarkdownLooseTable(t *testing.T) {
+	// Rows of cells with no rules, a caption over them.
+	specs := []mdLineSpec{cell("Names and sizes of things", 50, 80)}
+	for i, row := range [][]string{{"Name", "Size", "Colour"}, {"alpha", "12", "red"}, {"beta", "7", "green"}, {"gamma", "130", "blue"}} {
+		for k, c := range row {
+			specs = append(specs, cell(c, 50+100*float64(k), 110+14*float64(i)))
+		}
+	}
+	md, _ := Markdown([]PageLayout{mdPage(1, specs...)}, MarkdownOptions{})
+	want := "Names and sizes of things\n\n| Name | Size | Colour |\n| --- | --- | --- |\n| alpha | 12 | red |\n| beta | 7 | green |\n| gamma | 130 | blue |\n"
+	if md != want {
+		t.Errorf("got\n%s\nwant\n%s", md, want)
+	}
+	// Two columns of running text side by side are no table.
+	var prose []mdLineSpec
+	for i := range 6 {
+		y := 110 + 14*float64(i)
+		prose = append(prose, cell("a line of running text in the left column", 50, y), cell("and another one in the right column here", 300, y))
+	}
+	if md, _ := Markdown([]PageLayout{mdPage(1, prose...)}, MarkdownOptions{}); strings.Contains(md, "|") {
+		t.Errorf("columns of text read as a table:\n%s", md)
+	}
+	// Nor is a list whose bullets are set apart from their text.
+	var list []mdLineSpec
+	for i, item := range []string{"first", "second", "third", "fourth"} {
+		y := 110 + 14*float64(i)
+		list = append(list, cell("•", 50, y), cell(item, 70, y))
+	}
+	if md, _ := Markdown([]PageLayout{mdPage(1, list...)}, MarkdownOptions{}); strings.Contains(md, "|") || !strings.Contains(md, "- first") {
+		t.Errorf("a list read as a table:\n%s", md)
+	}
+}
+
+func TestLayoutColumnCuts(t *testing.T) {
+	// Three lines read on an image, each with a wide blank at x 100..140:
+	// cut there. A fourth line, of words a space apart, is not.
+	line := func(y float64, left, right string) (Box, Line) {
+		var cs []Char
+		x := 20.0
+		for _, r := range left {
+			cs = append(cs, Char{Text: string(r), X0: x, X1: x + 8})
+			x += 8
+		}
+		x = 140
+		for _, r := range right {
+			cs = append(cs, Char{Text: string(r), X0: x, X1: x + 8})
+			x += 8
+		}
+		return Box{20, y, x, y + 20}, Line{Text: left + " " + right, Chars: cs}
+	}
+	var boxes []Box
+	var lines []Line
+	for i, row := range [][2]string{{"alpha", "12"}, {"beta", "7"}, {"gamma", "130"}} {
+		b, l := line(100+30*float64(i), row[0], row[1])
+		boxes, lines = append(boxes, b), append(lines, l)
+	}
+	p := Layout(0, 400, 400, boxes, lines, nil, nil)
+	if len(p.Lines) != 6 || p.Lines[0].Text != "alpha" || p.Lines[1].Text != "12" || len(p.Lines[0].Words) != 1 {
+		t.Errorf("lines %+v", p.Lines)
+	}
+}
+
+func TestMarkdownGridHeaderAbove(t *testing.T) {
+	// A grid whose first line sits over its top rule: no panic, a table.
+	specs := []mdLineSpec{cell("Key", 55, 92), cell("Value", 155, 92), cell("a", 55, 125), cell("one", 155, 125), cell("b", 55, 155), cell("two", 155, 155)}
+	p := mdPage(1, specs...)
+	for _, y := range []float64{100, 120, 150, 170} {
+		p.Rules = append(p.Rules, Box{50, y, 300, y + 1})
+	}
+	for _, x := range []float64{50, 150, 300} {
+		p.Rules = append(p.Rules, Box{x, 85, x + 1, 171})
+	}
+	md, _ := Markdown([]PageLayout{p}, MarkdownOptions{})
+	if !strings.Contains(md, "| a | one |") {
+		t.Errorf("got\n%s", md)
 	}
 }
