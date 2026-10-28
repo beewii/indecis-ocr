@@ -143,7 +143,9 @@ func (e *engine) read(page *image.Gray, pdf []byte, index int, useLM, orient, us
 		Source: "ocr", Note: note,
 	}
 	res.place(page, upright, boxes, lines)
-	res.Layout = ocr.Layout(pageNumber(pdf, index), page.Rect.Dx(), page.Rect.Dy(), boxes, lines, nil, ocr.FindRules(page))
+	rules := ocr.FindRules(page)
+	res.Layout = ocr.Layout(pageNumber(pdf, index), page.Rect.Dx(), page.Rect.Dy(), boxes, lines, ocr.FindFigures(page, boxes, lines, rules, nil), rules)
+	ocr.MarkBold(&res.Layout, page)
 	return res
 }
 
@@ -183,7 +185,10 @@ func (e *engine) readLayer(page *image.Gray, pdf []byte, index int, rec *ocr.Rec
 	}
 	res.place(upright, upright, boxes, lines)
 	w, h := upright.Rect.Dx(), upright.Rect.Dy()
-	res.Layout = ocr.Layout(index+1, w, h, boxes, lines, layer.Figures(w, h, upright), layer.ScaledRules(w, h))
+	rules := layer.ScaledRules(w, h)
+	figures := layer.Figures(w, h, upright)
+	figures = append(figures, ocr.FindFigures(upright, boxes, lines, rules, figures)...)
+	res.Layout = ocr.Layout(index+1, w, h, boxes, lines, figures, rules)
 	return res, "", true
 }
 

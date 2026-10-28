@@ -74,7 +74,7 @@ Le serveur lit en int8 et en parallèle sur tous les cœurs ; le navigateur, en 
 - Les formules mathématiques seulement dans la couche texte d'un PDF né numérique, pas sur une image. Les matrices et les `cases` dont les lignes portent du texte sont mal reconstruites.
 - Les écritures latines et grecque ; pas de cyrillique, d'arabe, d'écritures asiatiques.
 - Un tableau n'est rendu en cellules, en Markdown, que s'il est tracé avec des filets (une grille, ou des filets horizontaux au-dessus et au-dessous de l'en-tête et du corps) ; un tableau sans aucun filet est lu ligne à ligne. Les cellules fusionnées ne sont pas reproduites : leur texte va dans la première.
-- Les figures dessinées en vectoriel (graphiques, schémas) ne sont pas extraites : leurs étiquettes sont lues comme du texte. Sur une image ou un scan, sans polices, les titres ne viennent que de la hauteur des lignes, sans gras ni italique.
+- Sur une image ou un scan, sans polices, les titres viennent de la hauteur des lignes et de leur graisse, mesurée sur l'image : une ligne entière est en gras ou non, l'italique n'est pas reconnu. Les figures trouvées sur l'image (photographies, graphiques, cartes, et graphiques vectoriels d'un PDF, sur la page rendue) sont découpées en gris ; un graphique fait de plusieurs panneaux peut sortir en plusieurs figures.
 - La confiance repère les lignes douteuses, sans garantir les autres : un contrôle reste nécessaire pour un texte qui compte.
 
 ## Documents de démonstration
