@@ -29,6 +29,22 @@ Avec la case « Formules mathématiques », les formules de la couche texte sont
 
 Chaque ligne porte une confiance : la plus faible probabilité parmi les caractères lus. Sur l'image, une ligne lue avec assurance est encadrée en bleu, une ligne hésitante en orange, une ligne incertaine en rouge ; un clic sur un cadre montre la ligne lue, un clic sur une ligne de la liste la montre sur l'image. Le modèle de langue relit les lignes dont un caractère est sous 90 % de confiance.
 
+L'onglet « JSON » montre la lecture telle que « Télécharger .json » l'enregistre :
+
+```json
+{
+  "file": "formules.pdf", "page": 1, "pixels_per_point": 2.7778,
+  "width": 1653, "height": 2339, "source": "text", "angle": 0, "turns": 0,
+  "lines": [
+    {"text": "We show that $\\sigma^{\\prime}$ is bijective…", "confidence": 1,
+     "box": [190.7, 156.7, 1496.2, 195.8], "quad": [190.7, 156.7, 1496.2, 156.7, 1496.2, 195.8, 190.7, 195.8]}
+  ],
+  "paragraphs": ["…"]
+}
+```
+
+Les coordonnées sont en pixels de l'image lue, origine en haut à gauche, au dixième de pixel. `box` est le rectangle x0, y0, x1, y1 qui entoure la ligne ; `quad` ses quatre coins dans le sens des aiguilles d'une montre depuis le haut à gauche, inclinés comme la ligne quand la page a été redressée (`angle`, en degrés) ou tournée (`turns`, en quarts de tour). Pour un PDF, la page est rendue à 200 dpi : une coordonnée divisée par `pixels_per_point` donne des points PDF, depuis le coin haut gauche de la page. Pour une image réduite avant la lecture (plus de 25 mégapixels), `scale` est le rapport de l'image lue à l'originale ; il vaut 1 sinon. `source` vaut `text` pour une page lue dans la couche texte d'un PDF, `ocr` pour une page lue sur son image.
+
 Les taux d'erreur, comparés à ceux d'[Indra OCR](https://github.com/datalab-to/indra) sur les mêmes lignes, sont dans `docs/ocr.md` d'indecis : sur des PDF scientifiques, de 0,3 % (anglais) à 0,6 % (français) des caractères ; sur des tickets photographiés, 1,7 % (Indra : 5,9 %) ; sur des imprimés français anciens, 2,4 % (Indra : 4,0 %) ; sur du texte photographié (enseignes, emballages, affiches), 9,2 % (Indra : 12,0 %). Le reconnaisseur lit 680 caractères : les alphabets latins d'une quarantaine de langues, vietnamien compris, le grec et le cyrillique.
 
 ## Version tout navigateur

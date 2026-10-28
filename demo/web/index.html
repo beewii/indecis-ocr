@@ -71,6 +71,7 @@
   ol.lines li.meh .c { color: var(--warn); }
   ol.lines li.bad .c { color: var(--bad); }
   ol.lines .t { white-space: pre-wrap; word-break: break-word; }
+  pre.json { margin: 0; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
   .katex { font-size: 1.08em; }
   div.text .katex { white-space: normal; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--dim); margin-top: 8px; }
@@ -250,6 +251,7 @@ function pdfjs() {
 
 // pdfPage renders a page of the open PDF at PDF_DPI (less for a page too
 // large), its crop box turned by its rotation, as the text layer is read.
+// It returns the image and its pixels per PDF point.
 async function pdfPage(n) {
   const page = await pdfDoc.getPage(n);
   const base = page.getViewport({ scale: 1 });
@@ -262,7 +264,8 @@ async function pdfPage(n) {
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: ctx, viewport: vp }).promise;
-  return new Promise((resolve) => c.toBlob(resolve, "image/png"));
+  const blob = await new Promise((resolve) => c.toBlob(resolve, "image/png"));
+  return { blob, k };
 }
 $("go").addEventListener("click", readPage);
 
@@ -324,7 +327,7 @@ async function grayPixels(f) {
   for (let i = 0, j = 0; i < gray.length; i++, j += 4) {
     gray[i] = (rgba[j] * 299 + rgba[j + 1] * 587 + rgba[j + 2] * 114 + 500) / 1000;
   }
-  return { width: w, height: h, gray, scaled: s < 1 };
+  return { width: w, height: h, gray, scale: s };
 }
 
 async function readServer(img, useLM, orient, pdf, page, math) {
@@ -361,8 +364,12 @@ async function readPage() {
   const t0 = performance.now();
   try {
     const n = pdfDoc ? Math.min(pdfDoc.numPages, Math.max(1, Number($("pageno").value) || 1)) : 0;
-    shown = pdfDoc ? await pdfPage(n) : file;
+    const rendered = pdfDoc ? await pdfPage(n) : null;
+    shown = rendered ? rendered.blob : file;
     const img = await grayPixels(shown);
+    // What the coordinates of the JSON output are measured against.
+    const frame = pdfDoc ? { file: file.name, page: n, pixels_per_point: Math.round(rendered.k * img.scale * 1e4) / 1e4 }
+      : { file: file.name, scale: img.scale };
     status.textContent = "Recherche et lecture des lignes…";
     const useLM = $("lm").checked && lmLoaded;
     const orient = $("orient").checked;
@@ -379,7 +386,7 @@ async function readPage() {
       status.textContent = "Chargement de KaTeX…";
       await loadKatex().catch(() => {}); // without it, the formulas show as LaTeX
     }
-    show(res, (performance.now() - t0) / 1000, img.scaled);
+    show(res, (performance.now() - t0) / 1000, img.scale < 1, frame);
   } catch (e) {
     out.replaceChildren(el("div", "error", "Échec : " + e.message));
   } finally {
@@ -389,7 +396,29 @@ async function readPage() {
 }
 
 // --- showing the result ---
-function show(res, seconds, scaled) {
+// asJSON is what the page read, as "Télécharger .json" saves it: the
+// lines with their boxes, in pixels of the image read (frame says how it
+// relates to the file), and the paragraphs.
+function asJSON(res, frame) {
+  const r = (x) => Math.round(x * 10) / 10;
+  return {
+    ...frame,
+    width: res.width,
+    height: res.height,
+    source: res.source,
+    angle: res.angle,
+    turns: res.turns,
+    lines: (res.lines || []).map((l) => ({
+      text: l.text,
+      confidence: Math.round(l.confidence * 1000) / 1000,
+      box: l.box.map(r),
+      quad: l.quad.map(r),
+    })),
+    paragraphs: res.paragraphs || [],
+  };
+}
+
+function show(res, seconds, scaled, frame) {
   const out = $("out");
   out.replaceChildren();
   const lines = res.lines || [];
@@ -422,7 +451,17 @@ function show(res, seconds, scaled) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  acts.append(copy, dl);
+  // Indented, a box's coordinates on one line.
+  const json = JSON.stringify(asJSON(res, frame), null, 2).replace(/\[\s+([-\d.,\s]+?)\s+\]/g, (_, xs) => "[" + xs.split(/,\s+/).join(", ") + "]");
+  const dlJSON = el("button", "second", "Télécharger .json");
+  dlJSON.onclick = () => {
+    const a = el("a");
+    a.href = URL.createObjectURL(new Blob([json + "\n"], { type: "application/json" }));
+    a.download = file.name.replace(/\.[^.]+$/, "") + (frame.page ? "-p" + frame.page : "") + ".json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  acts.append(copy, dl, dlJSON);
   sum.append(acts);
   out.append(sum);
   if (scaled) out.append(el("p", "note", "Image réduite à " + res.width + " × " + res.height + " pixels pour la lecture."));
@@ -456,13 +495,17 @@ function show(res, seconds, scaled) {
     u.style.color = "var(--bad)";
     tLines.append(u);
   }
-  tabs.append(tText, tLines);
+  const tJSON = el("button", "chip", "JSON");
+  tabs.append(tText, tLines, tJSON);
   const text = el("div", "text");
   for (const p of res.paragraphs) text.append(withMath(el("p"), p, res.math));
   const list = el("div", "text");
   list.hidden = true;
   const ol = el("ol", "lines");
   list.append(ol);
+  const code = el("div", "text");
+  code.hidden = true;
+  code.append(el("pre", "json", json));
   const legend = el("div", "legend");
   for (const [color, label] of [["var(--accent)", "lecture sûre"], ["var(--warn)", "hésitante"], ["var(--bad)", "incertaine"]]) {
     const s = el("span");
@@ -471,11 +514,13 @@ function show(res, seconds, scaled) {
     s.append(b, label);
     legend.append(s);
   }
-  const showText = () => { tText.classList.add("on"); tLines.classList.remove("on"); text.hidden = false; list.hidden = true; };
-  const showLines = () => { tLines.classList.add("on"); tText.classList.remove("on"); list.hidden = false; text.hidden = true; };
-  tText.onclick = showText;
+  const panes = [[tText, text], [tLines, list], [tJSON, code]];
+  const showPane = (pane) => panes.forEach(([t, p]) => { t.classList.toggle("on", p === pane); p.hidden = p !== pane; });
+  const showLines = () => showPane(list);
+  tText.onclick = () => showPane(text);
   tLines.onclick = showLines;
-  right.append(tabs, text, list, legend);
+  tJSON.onclick = () => showPane(code);
+  right.append(tabs, text, list, code, legend);
 
   const rects = [], items = [];
   const select = (i, scroll) => {
