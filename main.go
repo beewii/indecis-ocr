@@ -38,7 +38,7 @@ func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
 	start := time.Now()
-	e, err := load(*models, ocr.WithInt8())
+	e, err := load(*models, ocr.WithInt8(), ocr.WithRetry(0.5))
 	if err != nil {
 		log.Error("loading the models", "error", err)
 		os.Exit(1)

@@ -25,7 +25,7 @@ const modelsDir = "/models"
 func main() {
 	self := js.Global()
 	start := time.Now()
-	e, err := load(modelsDir, ocr.WithInt8())
+	e, err := load(modelsDir, ocr.WithInt8(), ocr.WithRetry(0.5))
 	if err != nil {
 		self.Call("onGoError", "chargement des modèles : "+err.Error())
 		return
