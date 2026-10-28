@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/bornholm/indecis-ocr/internal/pdf"
+	"github.com/beewii/indecis-ocr/internal/pdf"
 )
 
 // Formulas of a PDF's text layer, written as LaTeX: a born-digital page

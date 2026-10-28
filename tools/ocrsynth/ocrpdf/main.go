@@ -27,7 +27,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/bornholm/indecis-ocr/ocr"
+	"github.com/beewii/indecis-ocr/ocr"
 )
 
 type bboxDoc struct {

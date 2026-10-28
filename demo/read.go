@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bornholm/indecis-ocr/ocr"
+	"github.com/beewii/indecis-ocr/ocr"
 )
 
 // engine holds the models: the line detector, and the recognizer twice,

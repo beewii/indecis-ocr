@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/bornholm/indecis-ocr/internal/pdf"
+	"github.com/beewii/indecis-ocr/internal/pdf"
 )
 
 // A PDF is an open PDF file, whose pages' text layers can be read instead

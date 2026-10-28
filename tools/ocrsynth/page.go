@@ -10,7 +10,7 @@ import (
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 
-	"github.com/bornholm/indecis-ocr/ocr"
+	"github.com/beewii/indecis-ocr/ocr"
 )
 
 // pageSample is a rendered page and the ink box and text of each line.

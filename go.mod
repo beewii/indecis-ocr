@@ -1,4 +1,4 @@
-module github.com/bornholm/indecis-ocr
+module github.com/beewii/indecis-ocr
 
 go 1.27
 

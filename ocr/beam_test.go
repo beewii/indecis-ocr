@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bornholm/indecis-ocr/internal/charlm"
-	"github.com/bornholm/indecis-ocr/internal/linerec"
+	"github.com/beewii/indecis-ocr/internal/charlm"
+	"github.com/beewii/indecis-ocr/internal/linerec"
 )
 
 // BenchmarkReadLinesLM is BenchmarkReadLines with a language model

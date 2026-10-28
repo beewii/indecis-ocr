@@ -10,7 +10,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/bornholm/indecis-ocr/internal/linedet"
+	"github.com/beewii/indecis-ocr/internal/linedet"
 	"github.com/bornholm/indecis/linalg"
 	"github.com/bornholm/indecis/optim"
 )

@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bornholm/indecis-ocr/internal/linerec"
+	"github.com/beewii/indecis-ocr/internal/linerec"
 	"github.com/bornholm/indecis/linalg"
 	"github.com/bornholm/indecis/optim"
 	"github.com/bornholm/indecis/safetensors"

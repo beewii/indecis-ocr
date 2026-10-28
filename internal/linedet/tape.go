@@ -1,7 +1,7 @@
 package linedet
 
 import (
-	"github.com/bornholm/indecis-ocr/internal/convnet"
+	"github.com/beewii/indecis-ocr/internal/convnet"
 	"github.com/bornholm/indecis/linalg"
 )
 

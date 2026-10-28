@@ -15,10 +15,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bornholm/indecis-ocr/internal/charlm"
-	"github.com/bornholm/indecis-ocr/internal/linedet"
-	"github.com/bornholm/indecis-ocr/internal/linerec"
-	"github.com/bornholm/indecis-ocr/ocr"
+	"github.com/beewii/indecis-ocr/internal/charlm"
+	"github.com/beewii/indecis-ocr/internal/linedet"
+	"github.com/beewii/indecis-ocr/internal/linerec"
+	"github.com/beewii/indecis-ocr/ocr"
 	"github.com/bornholm/indecis/linalg"
 	"github.com/bornholm/indecis/safetensors"
 )

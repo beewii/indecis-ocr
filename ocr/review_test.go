@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bornholm/indecis-ocr/internal/linedet"
-	"github.com/bornholm/indecis-ocr/internal/linerec"
+	"github.com/beewii/indecis-ocr/internal/linedet"
+	"github.com/beewii/indecis-ocr/internal/linerec"
 )
 
 // TestTrainStopsOnUnusableLines: an endless source whose lines all fall

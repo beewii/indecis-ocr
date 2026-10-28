@@ -23,7 +23,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bornholm/indecis-ocr/ocr"
+	"github.com/beewii/indecis-ocr/ocr"
 )
 
 //go:embed web

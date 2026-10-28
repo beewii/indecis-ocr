@@ -1,9 +1,9 @@
-module github.com/bornholm/indecis-ocr/tools/ocrsynth
+module github.com/beewii/indecis-ocr/tools/ocrsynth
 
 go 1.27
 
 require (
-	github.com/bornholm/indecis-ocr v0.0.0
+	github.com/beewii/indecis-ocr v0.0.0
 	golang.org/x/image v0.47.0
 )
 
@@ -13,4 +13,4 @@ require (
 	golang.org/x/text v0.43.0 // indirect
 )
 
-replace github.com/bornholm/indecis-ocr => ../../
+replace github.com/beewii/indecis-ocr => ../../
