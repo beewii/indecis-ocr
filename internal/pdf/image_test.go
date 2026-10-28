@@ -2,6 +2,8 @@ package pdf
 
 import (
 	"bytes"
+	"image"
+	"image/jpeg"
 	"image/png"
 	"testing"
 )
@@ -96,6 +98,35 @@ func TestFontStyle(t *testing.T) {
 		ft.style(nil, nil)
 		if ft.bold != c.bold || ft.italic != c.italic || ft.mono != c.mono {
 			t.Errorf("%s: bold %v italic %v mono %v", c.name, ft.bold, ft.italic, ft.mono)
+		}
+	}
+}
+
+func TestTruncatedJPEG(t *testing.T) {
+	// A JPEG cut short is no figure as it is: Encode fails, so that the
+	// caller crops the page instead.
+	img := image.NewGray(image.Rect(0, 0, 32, 32))
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		data []byte
+		ok   bool
+	}{
+		{"whole", buf.Bytes(), true},
+		{"cut", buf.Bytes()[:buf.Len()/2], false},
+	} {
+		xobj := stream("/Subtype /Image /Width 32 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", string(c.data))
+		f, _ := Open(imagePage("q 10 0 0 10 0 0 cm /Im1 Do Q", xobj))
+		_, _, ims := f.Pages()[0].Content()
+		data, ext, err := ims[0].Encode()
+		if c.ok && (err != nil || ext != "jpg" || !bytes.Equal(data, c.data)) {
+			t.Errorf("%s: %v %q, want the JPEG as it is", c.name, err, ext)
+		}
+		if !c.ok && err == nil {
+			t.Errorf("%s: %d bytes of %s, want an error", c.name, len(data), ext)
 		}
 	}
 }

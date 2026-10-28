@@ -155,6 +155,28 @@ func stemOf(page *image.Gray, b Box, wide int) float64 {
 // cropped from the page, in gray, as PNG. A region that holds lines of
 // running text (a photographed page, a receipt on a table) is none.
 func FindFigures(page *image.Gray, boxes []Box, lines []Line, rules []Box, known []Figure) []Figure {
+	if o := page.Rect.Min; o != (image.Point{}) {
+		// A sub-image: found from its corner, the boxes moved there and back.
+		dx, dy := float64(o.X), float64(o.Y)
+		move := func(bs []Box, dx, dy float64) []Box {
+			out := make([]Box, len(bs))
+			for i, b := range bs {
+				out[i] = Box{b.X0 + dx, b.Y0 + dy, b.X1 + dx, b.Y1 + dy}
+			}
+			return out
+		}
+		kn := make([]Figure, len(known))
+		for i, f := range known {
+			kn[i] = f
+			kn[i].Box = move([]Box{f.Box}, -dx, -dy)[0]
+		}
+		zero := &image.Gray{Pix: page.Pix, Stride: page.Stride, Rect: image.Rect(0, 0, page.Rect.Dx(), page.Rect.Dy())}
+		out := FindFigures(zero, move(boxes, -dx, -dy), lines, move(rules, -dx, -dy), kn)
+		for i := range out {
+			out[i].Box = move([]Box{out[i].Box}, dx, dy)[0]
+		}
+		return out
+	}
 	W, H := page.Rect.Dx(), page.Rect.Dy()
 	bs := max(4, max(W, H)/figureBlocks)
 	bw, bh := (W+bs-1)/bs, (H+bs-1)/bs

@@ -3,6 +3,7 @@ package ocr
 import (
 	"image"
 	"image/color"
+	"image/draw"
 	"testing"
 )
 
@@ -70,6 +71,20 @@ func TestFindFigures(t *testing.T) {
 	}
 	if b := figs[0].Box; b.X0 > 200 || b.Y0 > 560 || b.X1 < 700 || b.Y1 < 930 {
 		t.Errorf("figure %+v, want the chart and its label", b)
+	}
+	// The same page as a sub-image of a larger one: the same figure, in
+	// the larger one's coordinates.
+	big := image.NewGray(image.Rect(0, 0, 1100, 1500))
+	draw.Draw(big, big.Rect, image.White, image.Point{}, draw.Src)
+	sub := image.Rect(50, 60, 1050, 1460)
+	draw.Draw(big, sub, img, image.Point{}, draw.Src)
+	var moved []Box
+	for _, b := range boxes {
+		moved = append(moved, Box{b.X0 + 50, b.Y0 + 60, b.X1 + 50, b.Y1 + 60})
+	}
+	subFigs := FindFigures(big.SubImage(sub).(*image.Gray), moved, lines, nil, nil)
+	if w := figs[0].Box; len(subFigs) != 1 || subFigs[0].Box != (Box{w.X0 + 50, w.Y0 + 60, w.X1 + 50, w.Y1 + 60}) {
+		t.Errorf("in a sub-image: %+v, want %+v moved by (50, 60)", subFigs, w)
 	}
 	// Running text alone is no figure, nor a photographed page (a dark
 	// background round lines of text).

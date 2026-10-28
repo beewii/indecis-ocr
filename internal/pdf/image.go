@@ -73,7 +73,11 @@ func (im Image) Encode() ([]byte, string, error) {
 	smask, _ := f.Resolve(d["SMask"]).(*Stream)
 	mask, _ := f.Resolve(d["Mask"]).(*Stream)
 	if filter == "DCT" && !im.transpose && !im.flipX && !im.flipY && smask == nil && mask == nil && im.components() != 4 {
-		return data, "jpg", nil
+		// Only a JPEG that decodes whole: a stream cut short goes on to
+		// the raster, which fails, and the caller crops the page instead.
+		if _, err := jpeg.Decode(bytes.NewReader(data)); err == nil {
+			return data, "jpg", nil
+		}
 	}
 	img, err := im.raster(data, filter)
 	if err != nil {

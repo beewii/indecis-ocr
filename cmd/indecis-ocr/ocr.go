@@ -690,13 +690,21 @@ func runOCRPage(args []string) error {
 			return err
 		}
 	}
+	// Two inputs of the same name (from two folders) are written apart:
+	// the second as name-2.md, its figures in name-2/.
+	taken := map[string]bool{}
 	for _, path := range fs.Args() {
 		layouts = layouts[:0]
 		if err := readOne(path); err != nil {
 			return err
 		}
 		if *format == "md" {
-			if err := writeMarkdown(path, layouts, *out, *mathLayer); err != nil {
+			name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+			for k, n := 2, name; taken[name]; k++ {
+				name = n + "-" + strconv.Itoa(k)
+			}
+			taken[name] = true
+			if err := writeMarkdown(path, name, layouts, *out, *mathLayer); err != nil {
 				return err
 			}
 		}
@@ -707,8 +715,7 @@ func runOCRPage(args []string) error {
 // writeMarkdown writes the Markdown of the file at path, from its pages'
 // layouts: in dir as name.md, its figures in dir/name/; or with no dir on
 // the standard output, without its figures.
-func writeMarkdown(path string, layouts []ocr.PageLayout, dir string, withMath bool) error {
-	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+func writeMarkdown(path, name string, layouts []ocr.PageLayout, dir string, withMath bool) error {
 	md, files := ocr.Markdown(layouts, ocr.MarkdownOptions{Math: withMath, Images: name})
 	if dir == "" {
 		if len(files) > 0 {
