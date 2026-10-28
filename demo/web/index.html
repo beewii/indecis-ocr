@@ -266,10 +266,10 @@ async function pdfPage(n) {
 }
 $("go").addEventListener("click", readPage);
 
-// katex loads KaTeX, which shows the formulas of a text layer read with
+// loadKatex loads KaTeX, which shows the formulas of a text layer read with
 // the box "Formules mathématiques" ticked.
 let katexLoading = null;
-function katex() {
+function loadKatex() {
   katexLoading ??= new Promise((resolve, reject) => {
     const css = document.createElement("link");
     css.rel = "stylesheet";
@@ -377,7 +377,7 @@ async function readPage() {
       : await readServer(img, useLM, orient, pdf, n - 1, math);
     if (res.math) {
       status.textContent = "Chargement de KaTeX…";
-      await katex().catch(() => {}); // without it, the formulas show as LaTeX
+      await loadKatex().catch(() => {}); // without it, the formulas show as LaTeX
     }
     show(res, (performance.now() - t0) / 1000, img.scaled);
   } catch (e) {
