@@ -207,6 +207,9 @@ type MarkdownOptions struct {
 	// Images is the folder of the figures' files, in the links to them
 	// (images: images/p2-1.png). Empty, the files are named without one.
 	Images string
+	// Notes writes the footnotes as Markdown footnotes ("[^3]: …", from
+	// the number that starts each), not as paragraphs.
+	Notes bool
 }
 
 // A File is a file a Markdown document links to.
@@ -237,15 +240,16 @@ func Markdown(pages []PageLayout, o MarkdownOptions) (string, []File) {
 
 // Thresholds of the Markdown layout.
 const (
-	runningBand   = 0.1  // the top and bottom of a page, in page heights, where running heads and feet are
-	headingSize   = 1.15 // the size of a heading's text, × the body text's
-	headingOCR    = 1.4  // the same, for lines read on an image (their height)
-	styleBreak    = 0.12 // a change of text size that ends a block, relative
-	maxHeadingLen = 200  // the most characters of a heading
-	maxBoldLen    = 120  // the most characters of a heading set apart only by its weight
-	maxHeadingRun = 4    // headings in a row from which they are no headings
-	maxSizeLevels = 3    // heading levels told apart by size
-	noteSize      = 0.9  // the most size of a footnote's text, × the body text's
+	runningBand      = 0.1  // the top and bottom of a page, in page heights, where running heads and feet are
+	headingSize      = 1.15 // the size of a heading's text, × the body text's
+	headingOCR       = 1.4  // the same, for lines read on an image (their height)
+	styleBreak       = 0.12 // a change of text size that ends a block, relative
+	maxHeadingLen    = 200  // the most characters of a heading
+	maxBoldLen       = 120  // the most characters of a heading set apart only by its weight
+	maxHeadingRun    = 4    // headings in a row from which they are no headings
+	maxSizeLevels    = 3    // heading levels told apart by size
+	noteSize         = 0.9  // the most size of a footnote's text, × the body text's
+	noteSizeNumbered = 0.95 // the same, for a footnote that starts with its number
 )
 
 var (
@@ -503,12 +507,18 @@ func (d *mdDoc) pageBlocks(pi int, p PageLayout) []*block {
 			d.classify(b)
 		}
 	}
-	// Footnotes: the paragraphs in small type that end the page.
+	// Footnotes: the paragraphs in small type that end the page; a little
+	// smaller only, when they start with a note's number (11 points, notes
+	// in 10).
 	for i := len(blocks) - 1; i >= 0; i-- {
 		b := blocks[i]
+		most := noteSize
+		if noteMark.MatchString(b.lines[0].text) {
+			most = noteSizeNumbered
+		}
 		small := true
 		for _, l := range b.lines {
-			small = small && l.style != nil && l.rel <= noteSize
+			small = small && l.style != nil && l.rel <= most
 		}
 		if !small || b.kind != paraBlock && b.kind != itemBlock {
 			break
@@ -812,6 +822,12 @@ func (d *mdDoc) write(blocks []*block) string {
 			}
 		case codeBlock:
 			sb.WriteString(b.code())
+		case noteBlock:
+			if d.opts.Notes {
+				sb.WriteString(b.notes(d.opts.Math))
+			} else {
+				sb.WriteString(escapeStart(b.inline(d.opts.Math, true)))
+			}
 		case tableBlock:
 			sb.WriteString(b.table(d.opts.Math))
 		case itemBlock:
@@ -1148,4 +1164,43 @@ func wordSpans(words []Word) []Span {
 		spans = append(spans, Span{Text: t, spanStyle: spanStyle{Bold: w.Bold}})
 	}
 	return spans
+}
+
+// noteMark is the number that starts a footnote.
+var noteMark = regexp.MustCompile(`^\(?(\d{1,3})\)?[.)]?\s+`)
+
+// notes writes a block of footnotes as Markdown footnotes: a line that
+// starts with a number starts a note, the others go on with it. A note
+// with no number is "[^*]".
+func (b *block) notes(withMath bool) string {
+	var notes []*block
+	var marks []string
+	for _, l := range b.lines {
+		if m := noteMark.FindStringSubmatch(l.text); m != nil || len(notes) == 0 {
+			mark := "*"
+			if m != nil {
+				mark = m[1]
+				l.text = l.text[len(m[0]):]
+				if l.style != nil {
+					// Its spans hold the number: the note goes without
+					// its styles.
+					st := *l.style
+					st.Spans = nil
+					l.style = &st
+				}
+			}
+			notes = append(notes, &block{kind: paraBlock, page: b.page})
+			marks = append(marks, mark)
+		}
+		n := notes[len(notes)-1]
+		n.lines = append(n.lines, l)
+	}
+	var sb strings.Builder
+	for i, n := range notes {
+		if i > 0 {
+			sb.WriteString("\n")
+		}
+		sb.WriteString("[^" + marks[i] + "]: " + n.inline(withMath, true))
+	}
+	return sb.String()
 }

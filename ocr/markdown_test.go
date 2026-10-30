@@ -157,3 +157,28 @@ func TestLayerDropCap(t *testing.T) {
 		t.Errorf("style %+v", l.Lines[0].Style)
 	}
 }
+
+// Footnotes, in small type at a page's end, as Markdown footnotes.
+func TestMarkdownNotes(t *testing.T) {
+	line := func(y float64, text string, size float64) LayoutLine {
+		return LayoutLine{Box: Box{X0: 100, Y0: y, X1: 900, Y1: y + size*2}, Text: text, Style: &Style{Size: size}}
+	}
+	page := PageLayout{Page: 1, Width: 1000, Height: 1400, Lines: []LayoutLine{
+		line(200, "Le texte du rapport cite une source qui suit.", 11),
+		line(230, "Une seconde phrase du même paragraphe, assez longue, qui va", 11),
+		line(260, "jusqu'au bout de la ligne et continue encore sur la suivante, et", 11),
+		line(290, "encore une ligne pour que le texte courant soit le plus fréquent.", 11),
+		line(1200, "1 Moro M.-R., Brison J.-L., 2016, rapport Mission bien-être,", 8),
+		line(1220, "novembre.", 8),
+		line(1240, "2 Haut conseil de la famille, 2019.", 8),
+	}}
+	md, _ := Markdown([]PageLayout{page}, MarkdownOptions{Notes: true})
+	want := "[^1]: Moro M.-R., Brison J.-L., 2016, rapport Mission bien-être, novembre.\n[^2]: Haut conseil de la famille, 2019."
+	if !strings.Contains(md, want) {
+		t.Errorf("notes:\n%s\nwant\n%s", md, want)
+	}
+	md, _ = Markdown([]PageLayout{page}, MarkdownOptions{})
+	if strings.Contains(md, "[^") || !strings.Contains(md, "1 Moro") {
+		t.Errorf("without Notes:\n%s", md)
+	}
+}
