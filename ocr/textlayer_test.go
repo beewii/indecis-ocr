@@ -141,3 +141,38 @@ func TestStyleSpaces(t *testing.T) {
 		t.Errorf("spans %+v, want three, the last bold", s.Spans)
 	}
 }
+
+// A heading in spaced capitals: its letters 0.4 em apart, its words 1 em
+// apart, no space drawn. Text set tight keeps its words.
+func TestLetterSpacedLine(t *testing.T) {
+	line := func(words []string, letter, word float64) *layerLine {
+		l := &layerLine{size: 10}
+		x := 0.0
+		for wi, w := range words {
+			if wi > 0 {
+				x += word*10 - letter*10
+			}
+			for _, r := range w {
+				l.glyphs = append(l.glyphs, layerGlyph{text: string(r), u0: x, u1: x + 6, v0: 0, v1: 10, size: 10})
+				x += 6 + letter*10
+			}
+		}
+		return l
+	}
+	for _, c := range []struct {
+		letter, word float64
+		want         string
+	}{
+		{0.4, 1.0, "ÉDITEUR DE LOGICIELS"},
+		{0.02, 0.3, "ÉDITEUR DE LOGICIELS"},
+		{0, 0.25, "ÉDITEUR DE LOGICIELS"},
+	} {
+		if got, _ := line([]string{"ÉDITEUR", "DE", "LOGICIELS"}, c.letter, c.word).text(); got != c.want {
+			t.Errorf("letters %.2f em, words %.2f em apart: %q, want %q", c.letter, c.word, got, c.want)
+		}
+	}
+	// A short line: too few gaps to measure, each wide gap a space.
+	if got, _ := line([]string{"A", "B"}, 0, 0.3).text(); got != "A B" {
+		t.Errorf("short line: %q", got)
+	}
+}

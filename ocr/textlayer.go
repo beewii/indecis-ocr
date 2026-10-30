@@ -585,6 +585,10 @@ func (l *layerLine) box() Box {
 // separate words: the text layers of TeX and others draw no spaces.
 const spaceGap = 0.15
 
+// minTrackGaps is the fewest gaps between letters from which a line's
+// letter spacing is measured.
+const minTrackGaps = 4
+
 // text is the line's text, and its style: the size of most of its
 // characters and its spans of bold, italic and monospaced text.
 func (l *layerLine) text() (string, *Style) {
@@ -614,6 +618,21 @@ func (l *layerLine) text() (string, *Style) {
 		toks = append(toks, token{text: g.text, u1: g.u1, size: g.size, g: g, spaced: space})
 		space = false
 	}
+	// The line's letter spacing: a heading in spaced capitals sets its
+	// letters as far apart as words are otherwise; its words are then
+	// those further apart than its letters by spaceGap. The median of the
+	// gaps where no space is drawn: in text set tight it is about 0.
+	var gaps []float64
+	for i := 1; i < len(toks); i++ {
+		if !toks[i].spaced {
+			gaps = append(gaps, toks[i].g.u0-toks[i-1].u1)
+		}
+	}
+	track := 0.0
+	if len(gaps) >= minTrackGaps {
+		sort.Float64s(gaps)
+		track = max(0, gaps[len(gaps)/2])
+	}
 	var sb strings.Builder
 	var spans []Span
 	sizes := map[float64]int{}
@@ -621,7 +640,7 @@ func (l *layerLine) text() (string, *Style) {
 		sep := ""
 		if i > 0 {
 			p := toks[i-1]
-			if t.spaced || t.g.u0-p.u1 > spaceGap*min(p.size, t.size) || strings.HasSuffix(p.text, "$") && strings.HasPrefix(t.text, "$") {
+			if t.spaced || t.g.u0-p.u1 > track+spaceGap*min(p.size, t.size) || strings.HasSuffix(p.text, "$") && strings.HasPrefix(t.text, "$") {
 				sep = " "
 			}
 		}
