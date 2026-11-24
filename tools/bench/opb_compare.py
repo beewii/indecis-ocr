@@ -6,6 +6,10 @@ from the per-test results the benchmark publishes (results.parquet).
 RUN-DIR is a run graded by `opb grade` (its unit_tests/details). The
 published Indra OCR row reads the PDFs' text layer (its auto mode): the
 fair comparison is on the image pages, where no text layer exists.
+
+The "handwriting" slices hold the tests the benchmark tags handwriting
+(209 pages), left out of the Latin printed ones. A run of those pages alone
+(the others missing from DATASET-DIR) is compared on them alone.
 """
 import json, glob, sys
 from collections import defaultdict
@@ -32,6 +36,10 @@ def slices(d):
         s.append("Latin printed, no math")
         if img: s.append("Latin printed, image pages")
     if "fra" in d["tags"]: s.append("French")
+    if "handwriting" in d["tags"]:
+        s.append("handwriting")
+        if img: s.append("handwriting, image pages")
+        if "fra" in d["tags"]: s.append("handwriting, French")
     return s
 agg = defaultdict(lambda: defaultdict(lambda: [0, 0]))
 for tid, d in ours.items():

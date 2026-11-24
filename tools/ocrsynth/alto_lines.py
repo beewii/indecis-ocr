@@ -1,7 +1,7 @@
 """Lines and pages of ALTO ground truth (HTR-United sets: eScriptorium
 exports), each page's image found next to its XML.
 
-    tools/oracle/.venv/bin/python tools/ocrsynth/alto_lines.py SRC-DIR out-dir source-name
+    tools/oracle/.venv/bin/python tools/ocrsynth/alto_lines.py [-cremma] SRC-DIR out-dir source-name
 
 A TextLine's box (HPOS, VPOS, WIDTH, HEIGHT), shifted with all the page's
 by the offset that puts the most ink inside them (some sets' coordinates
@@ -9,11 +9,19 @@ are off their image), is tightened to its ink, as the other converters do;
 its text is its Strings joined by spaces:
 out-dir/lines.jsonl (ocr.Sample), out-dir/pages.jsonl (ocr.PageSample).
 Image paths are absolute.
+
+-cremma reads CREMMA's transcription conventions (modern handwriting:
+CREMMA Wikipedia, CREMMA 20th-century manuscripts): a superscript after
+"^" is written on the line ("1^er" reads "1er", as the recognizer writes
+it), and a line with a word struck through (">mot<", "><", "<>") or
+uncertain ("[?]") or left out ("[...]": a script the transcribers did not
+write) keeps its box on its page but gives no line sample.
 """
 
 import glob
 import json
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -117,8 +125,20 @@ def realign(gray, raw):
     return bestx, best
 
 
+def cremma(text):
+    """A line's text under CREMMA's conventions, or None when struck
+    through."""
+    if re.search(r">[^<]*<|<>|\[\?\]|\[\.\.\.\]", text):
+        return None
+    return " ".join(text.replace("^", "").split())
+
+
 def main():
-    src, out, source = sys.argv[1], sys.argv[2], sys.argv[3]
+    args = sys.argv[1:]
+    conv = "-cremma" in args
+    if conv:
+        args.remove("-cremma")
+    src, out, source = args
     os.makedirs(out, exist_ok=True)
     lines_f = open(os.path.join(out, "lines.jsonl"), "a", encoding="utf-8")
     pages_f = open(os.path.join(out, "pages.jsonl"), "a", encoding="utf-8")
@@ -167,8 +187,12 @@ def main():
             b = ink_box(gray, [x0 + dx, y0 + dy, x1 + dx, y1 + dy])
             if b is None or b[3] - b[1] < 4:
                 continue
+            if conv:
+                text = cremma(text)
             boxes.append(b)
-            texts.append(text)
+            texts.append(text or "")
+            if not text:
+                continue
             lines_f.write(json.dumps({"image": img, "box": b, "text": text, "meta": {"source": source}}, ensure_ascii=False) + "\n")
             n_lines += 1
         if boxes:

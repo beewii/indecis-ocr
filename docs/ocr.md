@@ -63,6 +63,31 @@ How the recognizer got there (CER, greedy decoding but from v4 on, which use the
 
 int8 changes no rate by more than 0.02 point. Reading a line 800 pixels wide on one core (P-core), greedy decoding: 6.8 ms in float32, **4.6 ms in int8**; Indra's recognizer (1,698 symbols) takes 8.2 ms in float32 and 5.4 ms in int8 in Go, 5.4 ms in onnxruntime (float32, one thread).
 
+### Handwriting
+
+indecis does not read handwriting yet ([ocr-hw.md](ocr-hw.md)). Where it stands, with recognizer v8 on the reference boxes (sets in [ocr-data.md](ocr-data.md)):
+
+| Set | Lines | v8, greedy | v8 + language model |
+| --- | --- | --- | --- |
+| HierText, handwritten lines (validation split) | 2,419 | 40.40% | 38.88% |
+| GNHK, photographed English notes (test split) | 1,410 | 54.90% | 51.39% |
+| CREMMA Wikipedia, contemporary French | 1,888 | 58.36% | 55.08% |
+| CREMMA, 20th-century manuscripts | 154 | 72.19% | 69.15% |
+| RIMES 2011, French letters (test; local) | 778 | 45.18% | 40.76% |
+| IAM, English (RWTH test split; local) | 2,915 | 45.51% | 41.50% |
+
+Against 0.3% to 9% on print. What v8 reads of cursive comes from the 27 script typefaces of v6: "Sone Hanasiku sorg a sle tblie comme Whene à bonertoire" for "Kono Hanasiku Koro a été utilisé comme thème d'ouverture". HierText's handwritten lines are mostly short (prices, numbers, capitals), which it reads best. The language model takes 1.5 to 4.5 points off.
+
+Detector v11, F1 at IoU 0.5 and end-to-end CER of the reference lines:
+
+| Pages | Pages | Lines | P | R | F1 | End to end |
+| --- | --- | --- | --- | --- | --- | --- |
+| GNHK test, lines within 5° of level | 81 | 831 | 0.311 | 0.661 | 0.422 | 69.95% |
+| HierText validation, holding handwriting | 12 | 385 | 0.197 | 0.532 | 0.288 | 67.46% |
+| HierText validation, all level pages (for reference) | 226 | 8,123 | 0.441 | 0.684 | 0.537 | 26.63% |
+
+It finds twice as many boxes as there are lines, and most of those that match no line lie inside one (693 of 762 on GNHK's pages, read by `indecis-ocr page`): handwritten lines come out cut at their irregular gaps. A third of GNHK's photographs carry an EXIF orientation, which indecis does not apply (GNHK's outlines are drawn on the turned image, `gnhk_lines.py` writes it upright): a phone photograph reaches indecis as stored, sideways if the phone was held so, and `ocr.Orient` must find its way up by reading it.
+
 ### Pages
 
 The detector follows Indra's `det.onnx` (same 90,568 parameters): a stride-2 stem, four stages of MobileNet blocks, an FPN merged at stride 4, and three maps at stride 2, the line cores and, from each core pixel, the distances to the line's top and bottom. Pages are read with their longer side at 1,024 pixels, again larger when the lines come out small. `indecis-ocr page` first straightens a slanted page (`ocr.Deskew`, up to 8°: the angle at which the ink is most concentrated on rows, unless each half of the page is level on its own, as two columns set at different heights are); a line tilted by its height over its length would otherwise be cut by its box. On Omni Parse Bench's pages turned by 2°, it took the share of text tests passed from 33% to 56%. Lines come in reading order, by recursive XY-cut (columns before rows when a gutter is wider than the gaps between blocks, or, narrower, between two columns of text; short cells facing each other row by row, as a receipt's labels and amounts, read row by row), and `Paragraphs` groups them.

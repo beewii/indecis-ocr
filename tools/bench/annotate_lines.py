@@ -1,0 +1,178 @@
+"""Line references for real documents, read first by indecis and then
+corrected by hand: the beewii handwriting set (docs/ocr-data.md), which
+stays on the machine that annotates it.
+
+    tools/oracle/.venv/bin/python tools/bench/annotate_lines.py OUT-DIR doc.pdf scan.jpg ... \\
+        [--det demo/models/det --model demo/models/rec --lm demo/models/lm.bin --dpi 200]
+
+PDF pages are rendered (pdftoppm, in grey) and images copied to
+OUT-DIR/pages/; `indecis-ocr page` reads them, neither straightened nor
+turned, so its boxes are those of the files. OUT-DIR/annotate.html then
+shows each page with its lines: correct each reading, mark it handwritten
+or printed (or leave it out), draw the lines the detector missed (drag on
+the page), then save lines.jsonl (ocr.Sample: image, box, text,
+meta.source "beewii", meta.kind "hw" or "print"): the browser downloads it,
+move it into OUT-DIR, against which its image paths are written. Edits
+are kept by the browser meanwhile. Measure with
+
+    indecis-ocr eval -model REC -lm LM -data OUT-DIR/lines.jsonl -by kind
+"""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+HTML = r"""<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Annotation des lignes</title>
+<style>
+body { font: 14px system-ui, sans-serif; margin: 16px; background: #fafafa; color: #222; }
+.page { margin: 0 0 32px; }
+.view { position: relative; display: inline-block; cursor: crosshair; max-width: 100%; }
+.view img { max-width: 100%; display: block; user-select: none; }
+.box { position: absolute; border: 1px solid #c00; pointer-events: none; }
+.box.hw { border-color: #06c; } .box.print { border-color: #090; } .box.skip { border-color: #aaa; border-style: dashed; }
+.box.sel { outline: 2px solid #f90; }
+table { border-collapse: collapse; margin-top: 8px; }
+td { padding: 3px 6px; border-bottom: 1px solid #ddd; vertical-align: middle; }
+canvas { display: block; max-width: 640px; }
+input[type=text] { width: 560px; font: 16px system-ui; }
+header { position: sticky; top: 0; background: #fafafa; padding: 8px 0; z-index: 2; border-bottom: 1px solid #ddd; }
+</style></head><body>
+<header><b>Annotation</b> — <span id="count"></span>
+<button id="save">Enregistrer lines.jsonl</button>
+<span>Tirer sur une page ajoute une ligne. Les lignes « ignorer » ou sans texte ne sont pas écrites.</span></header>
+<div id="pages"></div>
+<script>
+const DATA = __DATA__;
+const KEY = "annotate:" + DATA.out;
+let rows;
+try { rows = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+if (!rows) rows = DATA.lines.map(l => ({...l, kind: ""}));
+function store() { try { localStorage.setItem(KEY, JSON.stringify(rows)); } catch (e) {} count(); }
+function count() {
+  const hw = rows.filter(r => r.kind === "hw" && r.text.trim()).length;
+  const pr = rows.filter(r => r.kind === "print" && r.text.trim()).length;
+  const todo = rows.filter(r => !r.kind).length;
+  document.getElementById("count").textContent = `${hw} manuscrites, ${pr} imprimées, ${todo} à trier`;
+}
+const pagesEl = document.getElementById("pages");
+function render() {
+  pagesEl.innerHTML = "";
+  for (const page of DATA.pages) {
+    const div = document.createElement("div"); div.className = "page";
+    div.innerHTML = `<h3>${page}</h3>`;
+    const view = document.createElement("div"); view.className = "view";
+    const img = new Image(); img.src = page; view.appendChild(img);
+    div.appendChild(view);
+    const table = document.createElement("table"); div.appendChild(table);
+    pagesEl.appendChild(div);
+    img.onload = () => {
+      const scale = () => img.clientWidth / img.naturalWidth;
+      const mine = rows.map((r, i) => [r, i]).filter(([r]) => r.image === page).sort((a, b) => a[0].box[1] - b[0].box[1]);
+      for (const [r, i] of mine) {
+        const s = scale(), b = document.createElement("div");
+        b.className = "box " + r.kind;
+        Object.assign(b.style, { left: r.box[0] * s + "px", top: r.box[1] * s + "px", width: (r.box[2] - r.box[0]) * s + "px", height: (r.box[3] - r.box[1]) * s + "px" });
+        view.appendChild(b);
+        const tr = document.createElement("tr");
+        const c = document.createElement("canvas");
+        const w = r.box[2] - r.box[0], h = r.box[3] - r.box[1], k = Math.min(1, 640 / w, 64 / h);
+        c.width = w * k; c.height = h * k;
+        c.getContext("2d").drawImage(img, r.box[0], r.box[1], w, h, 0, 0, c.width, c.height);
+        const td0 = document.createElement("td"); td0.appendChild(c);
+        const td1 = document.createElement("td");
+        const inp = document.createElement("input"); inp.type = "text"; inp.value = r.text;
+        inp.oninput = () => { r.text = inp.value; store(); };
+        inp.onfocus = () => { b.classList.add("sel"); }; inp.onblur = () => { b.classList.remove("sel"); };
+        td1.appendChild(inp);
+        const td2 = document.createElement("td");
+        const sel = document.createElement("select");
+        for (const [v, t] of [["", "?"], ["hw", "manuscrite"], ["print", "imprimée"], ["skip", "ignorer"]]) sel.add(new Option(t, v, false, r.kind === v));
+        sel.onchange = () => { r.kind = sel.value; b.className = "box " + r.kind; store(); };
+        td2.appendChild(sel);
+        const td3 = document.createElement("td"); td3.textContent = r.conf == null ? "ajoutée" : r.conf.toFixed(2);
+        tr.append(td0, td1, td2, td3); table.appendChild(tr);
+      }
+      let start = null, ghost = null;
+      view.onmousedown = e => {
+        const rc = view.getBoundingClientRect(); start = [e.clientX - rc.left, e.clientY - rc.top];
+        ghost = document.createElement("div"); ghost.className = "box sel"; view.appendChild(ghost); e.preventDefault();
+      };
+      view.onmousemove = e => {
+        if (!start) return;
+        const rc = view.getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top;
+        Object.assign(ghost.style, { left: Math.min(x, start[0]) + "px", top: Math.min(y, start[1]) + "px", width: Math.abs(x - start[0]) + "px", height: Math.abs(y - start[1]) + "px" });
+      };
+      view.onmouseup = e => {
+        if (!start) return;
+        const rc = view.getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top, s = scale();
+        const box = [Math.min(x, start[0]) / s, Math.min(y, start[1]) / s, Math.max(x, start[0]) / s, Math.max(y, start[1]) / s].map(Math.round);
+        start = null; ghost.remove();
+        if (box[2] - box[0] < 8 || box[3] - box[1] < 6) return;
+        rows.push({ image: page, box, text: "", conf: null, kind: "hw" }); store(); render();
+      };
+    };
+  }
+}
+document.getElementById("save").onclick = () => {
+  const out = rows.filter(r => (r.kind === "hw" || r.kind === "print") && r.text.trim())
+    .map(r => JSON.stringify({ image: r.image, box: r.box, text: r.text.trim(), meta: { source: "beewii", kind: r.kind } }));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([out.join("\n") + "\n"], { type: "application/jsonl" }));
+  a.download = "lines.jsonl"; a.click();
+};
+count(); render();
+</script></body></html>
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("out")
+    ap.add_argument("files", nargs="+")
+    ap.add_argument("--bin", default="bin/indecis-ocr")
+    ap.add_argument("--det", default="demo/models/det")
+    ap.add_argument("--model", default="demo/models/rec")
+    ap.add_argument("--lm", default="demo/models/lm.bin")
+    ap.add_argument("--dpi", type=int, default=200)
+    a = ap.parse_args()
+
+    pages_dir = os.path.join(a.out, "pages")
+    os.makedirs(pages_dir, exist_ok=True)
+    pages = []
+    for f in a.files:
+        stem = os.path.splitext(os.path.basename(f))[0]
+        if f.lower().endswith(".pdf"):
+            before = set(os.listdir(pages_dir))
+            subprocess.run(["pdftoppm", "-r", str(a.dpi), "-gray", "-png", f, os.path.join(pages_dir, stem)], check=True)
+            pages += sorted(os.path.join(pages_dir, p) for p in set(os.listdir(pages_dir)) - before)
+        else:
+            dst = os.path.join(pages_dir, os.path.basename(f))
+            shutil.copyfile(f, dst)
+            pages.append(dst)
+    if not pages:
+        sys.exit("no pages")
+
+    cmd = [a.bin, "page", "-format", "json", "-deskew=false", "-orient=false", "-det", a.det, "-model", a.model]
+    if a.lm:
+        cmd += ["-lm", a.lm]
+    res = subprocess.run(cmd + pages, capture_output=True, text=True, check=True)
+    lines = []
+    for l in res.stdout.splitlines():
+        d = json.loads(l)
+        image = os.path.relpath(d["image"], a.out)
+        for x in d.get("lines") or []:
+            lines.append({"image": image, "box": [round(v) for v in x["box"]], "text": x["text"],
+                          "conf": round(x["confidence"], 3)})
+    data = {"out": os.path.abspath(a.out), "pages": [os.path.relpath(p, a.out) for p in pages], "lines": lines}
+    html = os.path.join(a.out, "annotate.html")
+    with open(html, "w", encoding="utf-8") as f:
+        f.write(HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")))
+    print(f"{len(pages)} pages, {len(lines)} lines read: open {html}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

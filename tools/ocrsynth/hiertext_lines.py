@@ -2,7 +2,7 @@
 CC BY-SA 4.0): photographs and scans of Open Images, every piece of text
 outlined as words, lines and paragraphs.
 
-    python3 tools/ocrsynth/hiertext_lines.py hiertext/validation.jsonl.gz hiertext/validation out-dir
+    python3 tools/ocrsynth/hiertext_lines.py [-hw] hiertext/validation.jsonl.gz hiertext/validation out-dir
 
 Writes out-dir/lines.jsonl (ocr.Sample): the legible printed lines lying
 within 3° of level, with the box around their outline; and
@@ -10,6 +10,10 @@ out-dir/pages.jsonl (ocr.PageSample): the images whose lines all lie
 within 5° of level, none vertical, with the boxes of all their lines,
 legible or not (text all the same, which the detector must find). Image
 paths point into the image directory.
+
+With -hw, the handwritten lines instead (source "hiertext-hw"), and the
+pages among those that hold one at least: the same lines, printed or
+handwritten, labeled the same way.
 """
 
 import gzip
@@ -45,7 +49,12 @@ def box(vertices):
 
 
 def main():
-    src, img_dir, out = sys.argv[1], sys.argv[2], sys.argv[3]
+    args = sys.argv[1:]
+    hw = "-hw" in args
+    if hw:
+        args.remove("-hw")
+    src, img_dir, out = args
+    source = "hiertext-hw" if hw else "hiertext"
     os.makedirs(out, exist_ok=True)
     img_rel = os.path.relpath(img_dir, out)
     ann = json.load(gzip.open(src))["annotations"]
@@ -56,7 +65,7 @@ def main():
             image = os.path.join(img_rel, a["image_id"] + ".jpg")
             if not os.path.exists(os.path.join(out, image)):
                 continue
-            boxes, texts, level = [], [], True
+            boxes, texts, level, written = [], [], True, False
             for p in a["paragraphs"]:
                 for l in p["lines"]:
                     v = l["vertices"]
@@ -70,14 +79,15 @@ def main():
                         continue
                     boxes.append(b)
                     texts.append(l["text"] if l["legible"] else "")
-                    if (l["legible"] and not l["handwritten"] and abs(deg) <= 3 and h >= 8
+                    written = written or l["handwritten"]
+                    if (l["legible"] and l["handwritten"] == hw and abs(deg) <= 3 and h >= 8
                             and l["text"].strip() and b[2] - b[0] >= h):
                         lf.write(json.dumps({"image": image, "box": b, "text": l["text"],
-                                             "meta": {"source": "hiertext"}}, ensure_ascii=False) + "\n")
+                                             "meta": {"source": source}}, ensure_ascii=False) + "\n")
                         n_lines += 1
-            if level and boxes:
+            if level and boxes and (written or not hw):
                 pf.write(json.dumps({"image": image, "boxes": boxes, "texts": texts,
-                                     "meta": {"source": "hiertext"}}, ensure_ascii=False) + "\n")
+                                     "meta": {"source": source}}, ensure_ascii=False) + "\n")
                 n_pages += 1
     print(f"{n_lines} lines, {n_pages} pages", file=sys.stderr)
 
