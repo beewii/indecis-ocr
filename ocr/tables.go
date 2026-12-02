@@ -1100,7 +1100,9 @@ func carriedRows(lines []mdLine, taken map[int]bool, c *carry, width, h float64)
 		for _, i := range row {
 			y0 = min(y0, lines[i].box.Y0)
 		}
-		if filled < 2 || !math.IsInf(bottom, -1) && y0-bottom > 2*h {
+		// Rows a line apart, or as far apart as the table's on the
+		// page before.
+		if filled < 2 || !math.IsInf(bottom, -1) && y0-bottom > max(2*h, 1.25*c.blank*width) {
 			break
 		}
 		for _, i := range row {
@@ -1135,7 +1137,8 @@ func carriedRows(lines []mdLine, taken map[int]bool, c *carry, width, h float64)
 // One table over pages. The next page's
 // header, the same as the first's, goes. Notes and figures between them
 // go after. On the next page, the rows laid out in the table's columns
-// (carriedRows) and a table under them join too.
+// (carriedRows) and a table under them join too: one block more on that
+// page at most, another table under them is a table of its own.
 func joinTables(blocks []*block) []*block {
 	same := func(a, b *block) bool {
 		if len(a.cols) != len(b.cols) || len(a.cols) < 2 || len(a.spans) != len(a.cols) {
@@ -1177,7 +1180,7 @@ func joinTables(blocks []*block) []*block {
 		if b.kind != tableBlock {
 			continue
 		}
-		crossed := false // the table went on over a page
+		under := false // a block of the page the table went on to may join it
 		for {
 			j := i + 1
 			for j < len(blocks) && (blocks[j].kind == noteBlock || blocks[j].kind == figureBlock) {
@@ -1187,10 +1190,10 @@ func joinTables(blocks []*block) []*block {
 				break
 			}
 			n := blocks[j]
-			if n.page == b.page && !crossed {
+			if n.page == b.page && !under {
 				break
 			}
-			crossed = crossed || n.page != b.page
+			under = n.page != b.page
 			rows := n.cells
 			if len(rows) > 0 && len(b.cells) > 0 && rowText(rows[0]) == rowText(b.cells[0]) {
 				rows = rows[1:]
@@ -1237,10 +1240,39 @@ func columnSpans(lines []mdLine, rows [][][]int, n int) [][2]float64 {
 }
 
 // A carry is the table that ends a page, which may go on over the next:
-// its columns' left edges and text, in page widths.
+// its columns' left edges and text, and the blank between its rows (the
+// median, 0 for a table of one row), in page widths.
 type carry struct {
 	cols  []float64
 	spans [][2]float64
+	blank float64
+}
+
+// rowBlank is the median blank between the rows of a table's cells, in
+// their lines' unit: 0 for a table of one row.
+func rowBlank(cells [][][]mdLine) float64 {
+	var gaps []float64
+	last := math.NaN()
+	for _, row := range cells {
+		y0, y1 := math.Inf(1), math.Inf(-1)
+		for _, c := range row {
+			for _, l := range c {
+				y0, y1 = min(y0, l.box.Y0), max(y1, l.box.Y1)
+			}
+		}
+		if math.IsInf(y0, 1) {
+			continue
+		}
+		if !math.IsNaN(last) && y0 > last {
+			gaps = append(gaps, y0-last)
+		}
+		last = y1
+	}
+	if len(gaps) == 0 {
+		return 0
+	}
+	sort.Float64s(gaps)
+	return gaps[len(gaps)/2]
 }
 
 // spanCol is the column of a table (xs its columns' left edges, spans

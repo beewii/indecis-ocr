@@ -880,7 +880,7 @@ func (d *mdDoc) pageBlocks(pi int, p PageLayout) []*block {
 			continue
 		}
 		if b := blocks[i]; b.kind == tableBlock {
-			d.carry = &carry{b.cols, b.spans}
+			d.carry = &carry{b.cols, b.spans, rowBlank(b.cells) / b.width}
 		}
 		break
 	}

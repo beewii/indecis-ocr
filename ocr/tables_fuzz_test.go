@@ -691,7 +691,8 @@ func (t *genTable) userGap(s2 uint64) float64 {
 }
 
 // apart reports columns set apart enough to be told from words by
-// default: a fifth over DefaultColumnGap, in spaces between words.
+// default: as far as a table with no rules needs its cells
+// (cellScale×DefaultColumnGap spaces between words), and a little more.
 func (t *genTable) apart() bool {
-	return t.minGap() >= 1.2*DefaultColumnGap*t.space()
+	return t.minGap() >= 1.05*cellScale*DefaultColumnGap*t.space()
 }
