@@ -94,7 +94,8 @@ type result struct {
 // parallel. A page of a PDF comes with the file (pdf, its page index from
 // 0): its text layer, when sound, is read rather than the image, its
 // formulas written as LaTeX with useMath. columnGap is the narrowest blank
-// between two columns of a table with no rules, in ems (0: the default).
+// between two columns of a table with no rules, in spaces between words
+// (0: the default).
 func (e *engine) read(page *image.Gray, pdf []byte, index int, useLM, orient, useMath bool, columnGap float64, progress func(done, total int)) result {
 	t0 := time.Now()
 	orig := page

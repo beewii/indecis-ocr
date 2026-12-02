@@ -470,7 +470,7 @@ func cellColumns(lines []mdLine, in []int, b Box, h float64, sp spacing) []float
 	few := len(in) / 10
 	cols := []float64{x0 + float64(left)}
 	run, least, edge := 0, 0, 0
-	blank := int(sp.blank(1))
+	blank := max(1, int(sp.blank(1)))
 	for x := left; x < n; x++ {
 		if cover[x] <= few {
 			if run == 0 || cover[x] < least {
@@ -1198,7 +1198,11 @@ func joinTables(blocks []*block) []*block {
 			b.cells = append(b.cells, rows...)
 			b.lines = append(b.lines, n.lines...)
 			for k := range b.spans {
-				if k < len(n.spans) && n.spans[k] != ([2]float64{}) {
+				switch {
+				case k >= len(n.spans) || n.spans[k] == ([2]float64{}):
+				case b.spans[k] == ([2]float64{}): // empty on the pages before
+					b.spans[k] = n.spans[k]
+				default:
 					b.spans[k] = [2]float64{min(b.spans[k][0], n.spans[k][0]), max(b.spans[k][1], n.spans[k][1])}
 				}
 			}

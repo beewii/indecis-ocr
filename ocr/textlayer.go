@@ -14,7 +14,8 @@ import (
 // A PDF is an open PDF file, whose pages' text layers can be read instead
 // of recognized: a born-digital page holds its text, with no reading
 // errors. The pages themselves are not rendered: reading a page without a
-// sound text layer (a scan) takes an image of it.
+// sound text layer (a scan) takes an image of it. A PDF keeps what it
+// measures on its pages: it is not safe for concurrent use.
 type PDF struct {
 	pages   []*pdf.Page
 	gutters map[[2]int][][2]float64 // by page and way, its text layer's (pageGutters)

@@ -53,7 +53,7 @@ func main() {
 		w, h, data, useLM, orient, progress := args[0].Int(), args[1].Int(), args[2], args[3].Bool(), args[4].Bool(), args[5]
 		pdfData, index := args[6], args[7].Int() // a PDF page: the file (else null) and the page's index
 		useMath := args[8].Bool()                // its formulas written as LaTeX
-		gap := min(max(args[9].Float(), 0), 5)   // the narrowest blank between columns, in ems (0: the default)
+		gap := min(max(args[9].Float(), 0), 10)  // the narrowest blank between columns, in spaces between words (0: the default)
 		return promise(func() (any, error) {
 			pix := make([]byte, data.Length())
 			js.CopyBytesToGo(pix, data)

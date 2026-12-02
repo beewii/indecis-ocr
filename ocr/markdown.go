@@ -119,7 +119,7 @@ func Layout(page, w, h int, boxes []Box, lines []Line, figures []Figure, rules [
 		p.ColumnGap = o.ColumnGap
 	}
 	var read readSpaces
-	p.WordGap, read = wordGap(boxes, lines)
+	p.WordGap, read = wordGap(lines)
 	ratio := p.ColumnGap
 	if ratio <= 0 {
 		ratio = DefaultColumnGap
@@ -214,7 +214,7 @@ type readSpaces struct{ word, letter float64 }
 // of a text layer measure theirs (Line.WordGap); those read on an image,
 // as their characters show it (and the spaces measured). 0 when the page
 // has too few words.
-func wordGap(boxes []Box, lines []Line) (float64, readSpaces) {
+func wordGap(lines []Line) (float64, readSpaces) {
 	var layer, words, letters []float64
 	for _, l := range lines {
 		if l.Style != nil {
