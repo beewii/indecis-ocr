@@ -143,6 +143,7 @@ type Line struct {
 	Chars      []Char
 	Confidence float32 // lowest probability among the line's steps
 	Style      *Style  // how a PDF's text layer draws it; nil for a line read on an image
+	WordGap    float64 // a text layer's: the blank between its page's words at its size, in its box's units
 }
 
 // ReadLine reads the line in box.

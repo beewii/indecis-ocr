@@ -212,3 +212,41 @@ func TestMarkdownGridHeaderAbove(t *testing.T) {
 		t.Errorf("got\n%s", md)
 	}
 }
+
+func TestMarkdownGridGroupedNumbers(t *testing.T) {
+	// A price list drawn as a grid: codes in groups of three digits, a
+	// table, not a chart's ticks. Its last rows sit at the bottom of each
+	// page, their numbers running on from page to page: cells, not feet.
+	var pages []PageLayout
+	codes := [][]string{{"4 800 010", "3 759 532", "0 659 431"}, {"2 704 201", "2 580 002", "0 607 580"}}
+	for n, page := range codes {
+		var specs []mdLineSpec
+		for i, code := range page {
+			y := 705 + 25*float64(i)
+			specs = append(specs, cell("Item "+string(rune('A'+3*n+i)), 55, y), cell(code, 155, y), cell("149,31", 255, y), cell("143,34", 335, y))
+		}
+		p := mdPage(n+1, specs...)
+		for i := range 4 {
+			y := 700 + 25*float64(i)
+			p.Rules = append(p.Rules, Box{50, y, 400, y + 1})
+		}
+		for _, x := range []float64{50, 150, 250, 330, 400} {
+			p.Rules = append(p.Rules, Box{x, 700, x + 1, 776})
+		}
+		pages = append(pages, p)
+	}
+	md, _ := Markdown(pages, MarkdownOptions{})
+	for _, want := range []string{"| Item A | 4 800 010 | 149,31 | 143,34 |", "| Item F | 0 607 580 | 149,31 | 143,34 |"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("no row %q in\n%s", want, md)
+		}
+	}
+}
+
+func TestStackedTicks(t *testing.T) {
+	lines := []mdLine{{text: "4 800 010"}, {text: "0 200 400"}, {text: "1 250 000"}, {text: "10"}, {text: "20"}, {text: "30"}}
+	rows := [][][]int{{{0}, {1}, {2}, {3, 4, 5}}}
+	if n := stackedTicks(lines, rows); n != 2 {
+		t.Errorf("stackedTicks = %d, want 2 (an axis on one line, ticks stacked)", n)
+	}
+}

@@ -25,6 +25,7 @@
     color: var(--dim); transition: border-color .15s, background .15s; }
   .pageno { display: block; margin-top: 10px; color: var(--dim); }
   .pageno[hidden] { display: none; }
+  .pageno select { margin: 6px 0 0; padding: 4px 6px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; font: inherit; }
   .pageno input { width: 5em; margin: 0 4px; padding: 4px 6px; background: transparent; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; font: inherit; }
   .drop:hover, .drop.over { border-color: var(--accent); background: #131826; }
   .drop strong { display: block; color: var(--fg); font-size: 17px; margin-bottom: 4px; word-break: break-word; }
@@ -147,6 +148,14 @@
         <span class="note">Essaie les quatre sens quand la page ne se lit pas bien à l'endroit : jusqu'à quatre fois plus long.</span></span></label>
       <label class="check" style="margin-top: 10px"><input type="checkbox" id="math"><span>Formules mathématiques<br>
         <span class="note">Dans un PDF né numérique (LaTeX, traitement de texte), récrit les formules de la couche texte en LaTeX, affichées ici avec KaTeX. Sans effet sur une image ou un scan.</span></span></label>
+      <label class="pageno" style="margin-top: 14px; color: var(--fg)">Colonnes des tableaux sans filets
+        <select id="gap">
+          <option value="0">normales</option>
+          <option value="1.8">serrées</option>
+          <option value="1.4">très serrées</option>
+          <option value="4">larges</option>
+        </select><br>
+        <span class="note">Le blanc le plus étroit qui sépare deux colonnes d'un tableau sans traits verticaux, compté en espaces entre mots du texte lui-même : 2,5 par défaut, 1,8 « serrées », 1,4 « très serrées », 4 « larges ». « Serrées » pour un tableur exporté sans bordures dont les cellules se collent ; « larges » si du texte courant est coupé à tort en colonnes.</span></label>
       <label class="check" style="margin-top: 10px"><input type="checkbox" id="boxes" checked><span>Afficher les lignes trouvées</span></label>
     </section>
     <section id="machine" hidden>
@@ -199,6 +208,9 @@ $("lm").addEventListener("change", () => {
 $("orient").checked = !LOCAL;
 try { $("math").checked = localStorage.getItem("ocr.math") === "1"; } catch {}
 $("math").addEventListener("change", () => { try { localStorage.setItem("ocr.math", $("math").checked ? "1" : "0"); } catch {} });
+try { $("gap").value = localStorage.getItem("ocr.gap") || "0"; } catch {}
+if (!$("gap").value) $("gap").value = "0";
+$("gap").addEventListener("change", () => { try { localStorage.setItem("ocr.gap", $("gap").value); } catch {} });
 $("boxes").addEventListener("change", () => document.querySelector(".page")?.classList.toggle("nobox", !$("boxes").checked));
 
 // --- choosing an image ---
@@ -352,20 +364,20 @@ async function grayPixels(f) {
   return { width: w, height: h, gray, scale: s };
 }
 
-async function readServer(img, useLM, orient, pdf, page, math) {
-  const q = "/api/read?w=" + img.width + "&h=" + img.height + "&lm=" + (useLM ? 1 : 0) + "&orient=" + (orient ? 1 : 0) +
+async function readServer(img, useLM, orient, pdf, page, math, gap) {
+  const q = "/api/read?w=" + img.width + "&h=" + img.height + "&lm=" + (useLM ? 1 : 0) + "&orient=" + (orient ? 1 : 0) + "&gap=" + gap +
     (pdf ? "&pdf=" + pdf.length + "&page=" + page + "&math=" + (math ? 1 : 0) : "");
   const r = await fetch(q, { method: "POST", body: pdf ? new Blob([pdf, img.gray]) : img.gray });
   if (!r.ok) throw new Error((await r.text()) || r.statusText);
   return r.json();
 }
 
-function readLocal(img, useLM, orient, progress, pdf, page, math) {
+function readLocal(img, useLM, orient, progress, pdf, page, math, gap) {
   return new Promise((resolve, reject) => {
     const id = ++nextId;
     pending.set(id, { resolve, reject, progress });
     const copy = pdf ? pdf.slice().buffer : null; // the page may be read again: the worker gets a copy
-    worker.postMessage({ id, width: img.width, height: img.height, gray: img.gray.buffer, lm: useLM, orient, pdf: copy, page, math },
+    worker.postMessage({ id, width: img.width, height: img.height, gray: img.gray.buffer, lm: useLM, orient, pdf: copy, page, math, gap },
       copy ? [img.gray.buffer, copy] : [img.gray.buffer]);
   });
 }
@@ -400,14 +412,15 @@ async function readOne(n, status, bar) {
   const orient = $("orient").checked;
   const pdf = pdfDoc ? pdfBytes : null;
   const math = $("math").checked && !!pdf;
+  const gap = Number($("gap").value) || 0;
   const scale = img.scale;
   const res = LOCAL
     ? await readLocal(img, useLM, orient, (done, total) => {
       bar.hidden = false;
       bar.value = done / total;
       status.textContent = "Lecture des lignes… " + done + " / " + total;
-    }, pdf, n - 1, math)
-    : await readServer(img, useLM, orient, pdf, n - 1, math);
+    }, pdf, n - 1, math, gap)
+    : await readServer(img, useLM, orient, pdf, n - 1, math, gap);
   return { res, blob, frame, scaled: scale < 1 };
 }
 

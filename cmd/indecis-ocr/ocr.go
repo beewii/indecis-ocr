@@ -522,6 +522,7 @@ func runOCRPage(args []string) error {
 	orient := fs.Bool("orient", true, "turn pages scanned sideways or upside down upright first (boxes then refer to the turned page)")
 	textLayer := fs.Bool("text-layer", true, "read the text layer of PDF pages that have a sound one instead of recognizing them")
 	mathLayer := fs.Bool("math", false, "with -text-layer: write the formulas of text layers as LaTeX ($x^{2}$)")
+	columnGap := fs.Float64("column-gap", ocr.DefaultColumnGap, "the narrowest blank between two columns of a table with no rules down, in spaces between the words of the text: lower (1.5) for a spreadsheet exported with no borders, higher (4) if running text is cut into columns")
 	ocrLayer := fs.Bool("ocr-layer", false, "with -text-layer: also use the invisible text layer an OCR engine put over a scanned page, rather than reading the page")
 	dpi := fs.Int("dpi", 200, "resolution of the PDF pages rendered by pdftoppm (pages with no sound text layer, and the ink check)")
 	fs.Usage = func() {
@@ -580,7 +581,7 @@ func runOCRPage(args []string) error {
 	var layouts []ocr.PageLayout
 	emit := func(path string, pageNum int, res result) {
 		if *format == "md" {
-			l := ocr.Layout(pageNum, res.w, res.h, res.boxes, res.lines, res.figures, res.rules)
+			l := ocr.Layout(pageNum, res.w, res.h, res.boxes, res.lines, res.figures, res.rules, ocr.LayoutOptions{ColumnGap: *columnGap})
 			if res.page != nil {
 				ocr.MarkBold(&l, res.page)
 			}
@@ -635,6 +636,7 @@ func runOCRPage(args []string) error {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 		doc.Math = *mathLayer
+		doc.ColumnGap = *columnGap
 		for i := range doc.NumPages() {
 			var layer *ocr.TextLayer
 			if *textLayer {

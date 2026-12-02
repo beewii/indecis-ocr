@@ -1,6 +1,7 @@
 package ocr
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -70,7 +71,7 @@ func TestMarkdownSpans(t *testing.T) {
 		bold[i].Bold = true
 	}
 	gs = append(append(gs, bold...), word("gras*", 135, 100)...)
-	l := layerLines(gs, nil, 600, 800, false)
+	l := layerLines(gs, nil, 600, 800, false, 0, 0, nil)
 	if len(l.Lines) != 1 || l.Lines[0].Style == nil || len(l.Lines[0].Style.Spans) != 3 {
 		t.Fatalf("lines %+v", l.Lines)
 	}
@@ -146,7 +147,7 @@ func TestLayerDropCap(t *testing.T) {
 	// A 30-point W over three lines, then the text at 10 points.
 	gs := []pdf.Glyph{{Text: "W", X0: 50, X1: 75, Y0: 92, Y1: 124, Dx: 1, Size: 30, Known: true}}
 	gs = append(gs, word("orldwide", 76, 100)...)
-	l := layerLines(gs, nil, 600, 800, false)
+	l := layerLines(gs, nil, 600, 800, false, 0, 0, nil)
 	if len(l.Lines) != 1 || l.Lines[0].Text != "Worldwide" {
 		t.Fatalf("lines %+v", l.Lines)
 	}
@@ -180,5 +181,60 @@ func TestMarkdownNotes(t *testing.T) {
 	md, _ = Markdown([]PageLayout{page}, MarkdownOptions{})
 	if strings.Contains(md, "[^") || !strings.Contains(md, "1 Moro") {
 		t.Errorf("without Notes:\n%s", md)
+	}
+}
+
+func TestRunningHeadPieces(t *testing.T) {
+	// A head of three pieces over running text: a head still, on each
+	// page; the cells of a table at the top of its pages, the same words
+	// coming back at the same place, are no head.
+	var pages []PageLayout
+	for n := 1; n <= 3; n++ {
+		specs := []mdLineSpec{{x: 50, y: 20, size: 9, text: "Revue"}, {x: 250, y: 20, size: 9, text: "Les choses"}, {x: 500, y: 20, size: 9, text: "Tome 2"}}
+		specs = append(specs, body(60, "Un texte qui court sur la page.")...)
+		// A foot of numbers, one changing from page to page.
+		specs = append(specs, mdLineSpec{x: 50, y: 770, size: 8, text: fmt.Sprintf("Société Tél. 03 86 90 19 52 page %d sur 3", n)})
+		pages = append(pages, mdPage(n, specs...))
+	}
+	md, _ := Markdown(pages, MarkdownOptions{})
+	if strings.Contains(md, "Revue") || strings.Contains(md, "Tome") || strings.Contains(md, "Société") {
+		t.Errorf("running head kept:\n%s", md)
+	}
+	// A head of two pieces over text in two columns, set further from it
+	// than its lines from each other.
+	pages = pages[:0]
+	for n := 1; n <= 3; n++ {
+		specs := []mdLineSpec{{x: 50, y: 20, size: 9, text: "Cahiers du tarif"}, {x: 320, y: 20, size: 9, text: "Chapitre premier"}}
+		for i := range 6 {
+			y := 60 + 12*float64(i)
+			specs = append(specs, mdLineSpec{x: 50, y: y, size: 10, text: "Une ligne de la colonne de gauche"}, mdLineSpec{x: 320, y: y, size: 10, text: "Une ligne de la colonne de droite"})
+		}
+		pages = append(pages, mdPage(n, specs...))
+	}
+	md, _ = Markdown(pages, MarkdownOptions{})
+	if strings.Contains(md, "Cahiers") {
+		t.Errorf("running head of two pieces kept:\n%s", md)
+	}
+	pages = pages[:0]
+	for n := 1; n <= 3; n++ {
+		var specs []mdLineSpec
+		for i, row := range [][]string{{"Boite", "Flacon", "Unité"}, {"Bidon", "Spray", "Litre"}, {"Pipette", "Seringue", "Dose"}, {"Gel", "Crème", "Tube"}} {
+			for k, c := range row {
+				specs = append(specs, cell(c, 50+120*float64(k), 20+14*float64(i)))
+			}
+		}
+		pages = append(pages, mdPage(n, specs...))
+	}
+	md, _ = Markdown(pages, MarkdownOptions{})
+	// One table over the pages, its header (its first row on each page)
+	// once.
+	if n := strings.Count(md, "| Boite | Flacon | Unité |"); n != 1 {
+		t.Errorf("a table's header read %d times, not once:\n%s", n, md)
+	}
+	if n := strings.Count(md, "| Bidon | Spray | Litre |"); n != 3 {
+		t.Errorf("a table's row read %d times of 3:\n%s", n, md)
+	}
+	if n := strings.Count(md, "| --- | --- | --- |"); n != 1 {
+		t.Errorf("%d tables, not one:\n%s", n, md)
 	}
 }

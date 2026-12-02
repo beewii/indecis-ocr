@@ -93,8 +93,9 @@ type result struct {
 // read so far and their total. Without progress, the lines are read in
 // parallel. A page of a PDF comes with the file (pdf, its page index from
 // 0): its text layer, when sound, is read rather than the image, its
-// formulas written as LaTeX with useMath.
-func (e *engine) read(page *image.Gray, pdf []byte, index int, useLM, orient, useMath bool, progress func(done, total int)) result {
+// formulas written as LaTeX with useMath. columnGap is the narrowest blank
+// between two columns of a table with no rules, in ems (0: the default).
+func (e *engine) read(page *image.Gray, pdf []byte, index int, useLM, orient, useMath bool, columnGap float64, progress func(done, total int)) result {
 	t0 := time.Now()
 	orig := page
 	rec := e.rec
@@ -103,7 +104,7 @@ func (e *engine) read(page *image.Gray, pdf []byte, index int, useLM, orient, us
 	}
 	note := ""
 	if pdf != nil {
-		res, why, ok := e.readLayer(page, pdf, index, rec, useMath, t0)
+		res, why, ok := e.readLayer(page, pdf, index, rec, useMath, columnGap, t0)
 		if ok {
 			return res
 		}
@@ -144,7 +145,7 @@ func (e *engine) read(page *image.Gray, pdf []byte, index int, useLM, orient, us
 	}
 	res.place(page, upright, boxes, lines)
 	rules := ocr.FindRules(page)
-	res.Layout = ocr.Layout(pageNumber(pdf, index), page.Rect.Dx(), page.Rect.Dy(), boxes, lines, ocr.FindFigures(page, boxes, lines, rules, nil), rules)
+	res.Layout = ocr.Layout(pageNumber(pdf, index), page.Rect.Dx(), page.Rect.Dy(), boxes, lines, ocr.FindFigures(page, boxes, lines, rules, nil), rules, ocr.LayoutOptions{ColumnGap: columnGap})
 	ocr.MarkBold(&res.Layout, page)
 	return res
 }
@@ -159,12 +160,13 @@ func pageNumber(pdf []byte, index int) int {
 
 // readLayer reads a PDF page from its text layer, page being its image.
 // It returns false, and why, when the page has no sound layer.
-func (e *engine) readLayer(page *image.Gray, pdf []byte, index int, rec *ocr.Recognizer, useMath bool, t0 time.Time) (result, string, bool) {
+func (e *engine) readLayer(page *image.Gray, pdf []byte, index int, rec *ocr.Recognizer, useMath bool, columnGap float64, t0 time.Time) (result, string, bool) {
 	doc, err := ocr.OpenPDF(pdf)
 	if err != nil {
 		return result{}, "PDF illisible (" + err.Error() + ")", false
 	}
 	doc.Math = useMath
+	doc.ColumnGap = columnGap
 	layer, err := doc.TextLayer(index)
 	if err != nil {
 		return result{}, err.Error(), false
@@ -188,7 +190,7 @@ func (e *engine) readLayer(page *image.Gray, pdf []byte, index int, rec *ocr.Rec
 	rules := layer.ScaledRules(w, h)
 	figures := layer.Figures(w, h, upright)
 	figures = append(figures, ocr.FindFigures(upright, boxes, lines, rules, figures)...)
-	res.Layout = ocr.Layout(index+1, w, h, boxes, lines, figures, rules)
+	res.Layout = ocr.Layout(index+1, w, h, boxes, lines, figures, rules, ocr.LayoutOptions{ColumnGap: columnGap})
 	return res, "", true
 }
 

@@ -45,7 +45,7 @@ func main() {
 		})
 	}))
 	self.Set("lire", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		if len(args) != 9 {
+		if len(args) != 10 {
 			return promise(func() (any, error) {
 				return nil, fmt.Errorf("la page et le module ne sont pas de la même version : rechargez la page")
 			})
@@ -53,6 +53,7 @@ func main() {
 		w, h, data, useLM, orient, progress := args[0].Int(), args[1].Int(), args[2], args[3].Bool(), args[4].Bool(), args[5]
 		pdfData, index := args[6], args[7].Int() // a PDF page: the file (else null) and the page's index
 		useMath := args[8].Bool()                // its formulas written as LaTeX
+		gap := min(max(args[9].Float(), 0), 5)   // the narrowest blank between columns, in ems (0: the default)
 		return promise(func() (any, error) {
 			pix := make([]byte, data.Length())
 			js.CopyBytesToGo(pix, data)
@@ -65,7 +66,7 @@ func main() {
 			if err != nil {
 				return nil, err
 			}
-			res := e.read(img, pdf, index, useLM, orient, useMath, func(done, total int) {
+			res := e.read(img, pdf, index, useLM, orient, useMath, gap, func(done, total int) {
 				if progress.Type() == js.TypeFunction {
 					progress.Invoke(done, total)
 				}
