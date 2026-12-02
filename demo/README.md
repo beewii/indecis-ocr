@@ -7,6 +7,8 @@ make run    # compile et démarre sur http://127.0.0.1:8074
 make serve  # la version tout navigateur, sur http://127.0.0.1:8076
 ```
 
+La version tout navigateur est publiée sur GitHub Pages, https://beewii.github.io/indecis-ocr/, à chaque poussée sur `main` (`.github/workflows/pages.yml`). Ses modèles viennent de la *release* nommée par `MODEL_RELEASE` dans ce workflow, vérifiés d'après son `SHA256SUMS`.
+
 ## Les modèles
 
 Trois fichiers, produits par la bibliothèque de ce dépôt (voir [`docs/ocr.md`](../docs/ocr.md)) :
@@ -73,7 +75,7 @@ Le serveur lit en int8 et en parallèle sur tous les cœurs ; le navigateur, en 
 - L'imprimé seulement : pas d'écriture manuscrite, pas de texte vertical ni de page tournée.
 - Les formules mathématiques seulement dans la couche texte d'un PDF né numérique, pas sur une image. Les matrices et les `cases` dont les lignes portent du texte sont mal reconstruites.
 - Les écritures latines et grecque ; pas de cyrillique, d'arabe, d'écritures asiatiques.
-- Un tableau est rendu en cellules, en Markdown, d'après ses filets (une grille, ou des filets horizontaux au-dessus et au-dessous de l'en-tête et du corps), ou sans filets d'après l'alignement de ses cellules, rangée après rangée ; ce dernier cas est le moins sûr : un graphique ou un schéma plein de texte peut encore passer pour un tableau, un tableau aux cellules longues pour du texte. Les cellules fusionnées ne sont pas reproduites : leur texte va dans la première.
+- Un tableau est rendu en cellules, en Markdown, d'après ses filets (une grille, ou des filets horizontaux au-dessus et au-dessous de l'en-tête et du corps), ou sans filets d'après l'alignement de ses cellules, rangée après rangée ; ce dernier cas est le moins sûr : un graphique ou un schéma plein de texte peut encore passer pour un tableau, un tableau aux cellules longues pour du texte. Les cellules fusionnées ne sont pas reproduites : leur texte va dans la première. Sans traits verticaux, deux colonnes sont séparées par un blanc d'au moins 2,5 espaces entre mots, mesurées sur le texte de la page lui-même : la règle vaut quelle que soit la police (une espace de Courier est plus de deux fois plus large qu'une de Helvetica), son interlettrage ou la résolution d'une image. Le réglage « Colonnes des tableaux sans filets » l'abaisse pour un tableur exporté sans bordures, dont les cellules se touchent presque (« serrées » : 1,8 espace, « très serrées » : 1,4), ou le relève quand du texte courant est coupé à tort en colonnes (« larges » : 4).
 - Sur une image ou un scan, sans polices, les titres viennent de la hauteur des lignes et de leur graisse, mesurée sur l'image (une ligne, un mot qui se détache de sa ligne) ; l'italique n'est pas reconnu. Les figures trouvées sur l'image (photographies, graphiques, cartes, et graphiques vectoriels d'un PDF, sur la page rendue) sont découpées en gris ; un graphique fait de plusieurs panneaux peut sortir en plusieurs figures.
 - La confiance repère les lignes douteuses, sans garantir les autres : un contrôle reste nécessaire pour un texte qui compte.
 

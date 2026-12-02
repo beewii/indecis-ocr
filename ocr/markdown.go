@@ -19,6 +19,80 @@ type PageLayout struct {
 	Lines   []LayoutLine `json:"lines"`
 	Figures []Figure     `json:"figures,omitempty"`
 	Rules   []Box        `json:"rules,omitempty"` // the rules drawn on it: a table's
+	// ColumnGap is the narrowest blank between two columns of a table with
+	// no rules down, in spaces between words (0: DefaultColumnGap): the
+	// page was cut into cells with it, and its tables are found with it.
+	ColumnGap float64 `json:"columnGap,omitempty"`
+	// WordGap is the blank between two words of its text, in pixels (0:
+	// not measured): the unit of ColumnGap.
+	WordGap float64 `json:"wordGap,omitempty"`
+}
+
+// DefaultColumnGap is the narrowest blank between two columns of a table
+// with no rules down, in spaces between words, unless set: narrower, the
+// cells of a row read as one. A spreadsheet's export with no borders may
+// set its columns closer (1.5, 2), at the risk of cutting text whose words
+// are spaced wide. A ratio to the space of the text itself, it holds for
+// any type, its tracking, and the resolution of an image.
+const DefaultColumnGap = 2.5
+
+// defaultWordEms is a blank between words, in ems, when none is measured:
+// a page of single words.
+const defaultWordEms = 0.3
+
+// spacing measures blanks on a page in spaces between its words: word,
+// the space, in pixels; ratio, the page's ColumnGap (or the default).
+type spacing struct{ word, ratio float64 }
+
+// pageSpacing is the spacing of page p, whose lines (as Markdown reads
+// them) are h high: its measured word gap, or one from their height.
+func pageSpacing(p PageLayout, lines []mdLine, h float64) spacing {
+	sp := spacing{word: p.WordGap, ratio: p.ColumnGap}
+	if sp.ratio <= 0 {
+		sp.ratio = DefaultColumnGap
+	}
+	if sp.word <= 0 {
+		sp.word = defaultWordEms * h / lineEms(lines)
+	}
+	return sp
+}
+
+// blank is the narrowest blank, in pixels, that sets two columns apart:
+// scale times the page's column gap (the cells of a table found from its
+// rows' blanks want a wider one than the edges of its columns), or the
+// column gap itself when set narrower than that.
+func (s spacing) blank(scale float64) float64 {
+	if s.ratio < DefaultColumnGap {
+		return min(scale*DefaultColumnGap, s.ratio) * s.word
+	}
+	return scale * s.ratio * s.word
+}
+
+// The height of a line, in ems: a text layer's boxes span the font's
+// ascent and descent; the detector's, read on an image, the ink.
+const (
+	layerLineEms = 1.1
+	imageLineEms = 0.85
+)
+
+// lineEms is the height of the lines, in ems: those of a text layer, or
+// read on an image, as most are.
+func lineEms(lines []mdLine) float64 {
+	styled := 0
+	for _, l := range lines {
+		if l.style != nil {
+			styled++
+		}
+	}
+	if 2*styled >= len(lines) {
+		return layerLineEms
+	}
+	return imageLineEms
+}
+
+// LayoutOptions sets how Layout cuts a page into cells.
+type LayoutOptions struct {
+	ColumnGap float64 // in spaces between words (0: DefaultColumnGap), see PageLayout
 }
 
 // A LayoutLine is a line of a PageLayout.
@@ -39,12 +113,21 @@ type LayoutLine struct {
 // a rule down crosses it, and at a wide blank between its characters that
 // lines above or below it leave blank too: a table's cells, with or
 // without rules.
-func Layout(page, w, h int, boxes []Box, lines []Line, figures []Figure, rules []Box) PageLayout {
+func Layout(page, w, h int, boxes []Box, lines []Line, figures []Figure, rules []Box, opts ...LayoutOptions) PageLayout {
 	p := PageLayout{Page: page, Width: float64(w), Height: float64(h), Figures: figures, Rules: rules}
+	for _, o := range opts {
+		p.ColumnGap = o.ColumnGap
+	}
+	var read readSpaces
+	p.WordGap, read = wordGap(lines)
+	ratio := p.ColumnGap
+	if ratio <= 0 {
+		ratio = DefaultColumnGap
+	}
 	gaps := make([][][2]float64, len(lines))
 	for i, l := range lines {
 		if l.Style == nil {
-			gaps[i] = charGaps(boxes[i], l)
+			gaps[i] = charGaps(boxes[i], l, read, ratio)
 		}
 	}
 	for i, l := range lines {
@@ -84,31 +167,96 @@ func ruleCuts(b Box, rules []Box) []float64 {
 	return cuts
 }
 
-// cellGap is the narrowest blank between two cells of a table with no
-// rules, in line heights; alignedLines the lines near that must leave the
-// same blank.
+// cellScale is the narrowest blank between two cells of a table with no
+// rules, in column gaps (spacing.blank); alignedLines the lines near that
+// must leave the same blank.
 const (
-	cellGap      = 1.0
+	cellScale    = 1.25
 	alignedLines = 2
 )
 
-// charGaps are the blanks of a line read on an image, cellGap line heights
-// wide at least, between its characters.
-func charGaps(b Box, l Line) [][2]float64 {
-	h := b.Y1 - b.Y0
+// charGaps are the blanks of a line read on an image, between its
+// characters, ratio spaces between words wide at least (read: as the
+// recognizer's characters show them).
+func charGaps(b Box, l Line, read readSpaces, ratio float64) [][2]float64 {
+	word, letter := read.word, read.letter
+	if word <= 0 {
+		// Nothing measured on the page: from the line's height.
+		h := b.Y1 - b.Y0
+		word, letter = defaultWordEms*h/imageLineEms, imageLetterEms*h/imageLineEms
+	}
 	var out [][2]float64
 	last := math.Inf(-1)
 	for _, c := range l.Chars {
 		if strings.TrimSpace(c.Text) == "" {
 			continue
 		}
-		if c.X0-last >= cellGap*h && !math.IsInf(last, -1) {
+		if c.X0-last-letter >= ratio*word && !math.IsInf(last, -1) {
 			out = append(out, [2]float64{last, c.X0})
 		}
 		last = max(last, c.X1)
 	}
 	return out
 }
+
+// imageLetterEms is the blank the recognizer's characters leave between
+// two letters of a word, in ems, when none is measured: its characters are
+// narrower than the letters.
+const imageLetterEms = 0.35
+
+// readSpaces are the blanks between the characters a recognizer reads on an
+// image, in pixels: letter, between two letters of a word; word, a space
+// between two words, with letter taken off (the blank as wide as the
+// space: the characters' boxes are narrower than the letters).
+type readSpaces struct{ word, letter float64 }
+
+// wordGap is the blank between the words of a page, in pixels: the lines
+// of a text layer measure theirs (Line.WordGap); those read on an image,
+// as their characters show it (and the spaces measured). 0 when the page
+// has too few words.
+func wordGap(lines []Line) (float64, readSpaces) {
+	var layer, words, letters []float64
+	for _, l := range lines {
+		if l.Style != nil {
+			if l.WordGap > 0 {
+				layer = append(layer, l.WordGap)
+			}
+			continue
+		}
+		last, space := math.Inf(-1), false
+		for _, c := range l.Chars {
+			if strings.TrimSpace(c.Text) == "" {
+				space = true
+				continue
+			}
+			if !math.IsInf(last, -1) {
+				if space {
+					words = append(words, c.X0-last)
+				} else {
+					letters = append(letters, c.X0-last)
+				}
+			}
+			last, space = c.X1, false
+		}
+	}
+	median := func(v []float64) float64 {
+		sort.Float64s(v)
+		return v[len(v)/2]
+	}
+	if len(layer) >= len(lines)/2 && len(layer) > 0 {
+		return median(layer), readSpaces{}
+	}
+	if len(words) < minWordGaps || len(letters) < minWordGaps {
+		return 0, readSpaces{}
+	}
+	read := readSpaces{letter: median(letters)}
+	read.word = max(median(words)-read.letter, 0.1*read.letter)
+	return read.word, read
+}
+
+// minWordGaps is the fewest gaps from which the blank between words is
+// measured.
+const minWordGaps = 5
 
 // columnCuts are the middles of the blanks of line i that alignedLines
 // other lines near it (eight line heights over or under) leave blank too,
@@ -233,6 +381,7 @@ func Markdown(pages []PageLayout, o MarkdownOptions) (string, []File) {
 	for pi, p := range pages {
 		blocks = append(blocks, d.pageBlocks(pi, p)...)
 	}
+	blocks = joinTables(blocks)
 	blocks = joinBroken(blocks)
 	d.levels(blocks)
 	return d.write(blocks), d.files
@@ -269,6 +418,7 @@ type mdDoc struct {
 	figs  [][]Figure   // the figures kept, page by page
 	names map[string]string
 	files []File
+	carry *carry // the table that ends the page before
 }
 
 type mdLine struct {
@@ -354,24 +504,80 @@ func inBand(b Box, h float64) int {
 }
 
 // runningLines are the running heads and feet of pages (page, line): lines
-// at the top or bottom of the page whose text, numbers aside, comes back at
-// the same end of a third of the pages or more; and page numbers.
+// at the top or bottom of the page whose text, numbers aside, comes back
+// at the same place, as high and set as far left, right or centred, on a
+// third of the pages or more, one of the numbers of its row at most
+// changed (the page's number; a table's row changes more); and page
+// numbers. A line of numbers only
+// that is no page number, a line within a table's rules or in a row of
+// one, is a table's cell, not a head, and does not count as one where it
+// comes back: the first or last rows of tables run on from page to page,
+// their words and numbers coming back.
 func runningLines(pages []PageLayout) map[[2]int]bool {
 	key := func(s string) string {
 		return strings.Join(strings.Fields(strings.ToLower(digits.ReplaceAllString(s, "#"))), " ")
 	}
-	count := map[string]int{}
-	for _, p := range pages {
-		seen := map[string]bool{}
+	type place struct {
+		page int
+		box  Box // in page heights and widths
+		h    float64
+		cell bool     // a table's
+		nums []string // its row's numbers
+	}
+	rowNums := func(lines []LayoutLine, b Box) []string {
+		h := b.Y1 - b.Y0
+		cy := (b.Y0 + b.Y1) / 2
+		var row []LayoutLine
+		for _, l := range lines {
+			if math.Abs((l.Box.Y0+l.Box.Y1)/2-cy) < 0.5*h {
+				row = append(row, l)
+			}
+		}
+		sort.Slice(row, func(i, j int) bool { return row[i].Box.X0 < row[j].Box.X0 })
+		var nums []string
+		for _, l := range row {
+			nums = append(nums, digits.FindAllString(l.Text, -1)...)
+		}
+		return nums
+	}
+	cell := func(l LayoutLine, p PageLayout) bool {
+		return strings.IndexFunc(l.Text, unicode.IsLetter) < 0 || ruledCell(l.Box, p.Rules, len(rowOf(p.Lines, l.Box))) || tableRow(p.Lines, l.Box)
+	}
+	at := map[string][]place{}
+	rel := func(b Box, p PageLayout) Box {
+		return Box{b.X0 / p.Width, b.Y0 / p.Height, b.X1 / p.Width, b.Y1 / p.Height}
+	}
+	for pi, p := range pages {
 		for _, l := range p.Lines {
 			if band := inBand(l.Box, p.Height); band != 0 {
 				k := fmt.Sprint(band, key(l.Text))
-				if !seen[k] {
-					seen[k] = true
-					count[k]++
-				}
+				at[k] = append(at[k], place{pi, rel(l.Box, p), (l.Box.Y1 - l.Box.Y0) / p.Height, cell(l, p), rowNums(p.Lines, l.Box)})
 			}
 		}
+	}
+	// The pages where a line's text comes back at its place.
+	count := func(k string, a place, w float64) int {
+		pages := map[int]bool{}
+		for _, b := range at[k] {
+			if b.cell || len(a.nums) != len(b.nums) {
+				continue
+			}
+			changed := 0
+			for k := range a.nums {
+				if a.nums[k] != b.nums[k] {
+					changed++
+				}
+			}
+			if b.page != a.page && changed > 1 {
+				continue
+			}
+			ay, by := (a.box.Y0+a.box.Y1)/2, (b.box.Y0+b.box.Y1)/2
+			tol := 2 * a.h * w // two line heights, across
+			if math.Abs(ay-by) < 0.5*a.h && (math.Abs(a.box.X0-b.box.X0) < tol || math.Abs(a.box.X1-b.box.X1) < tol || math.Abs(a.box.X0+a.box.X1-b.box.X0-b.box.X1) < 2*tol) {
+				pages[b.page] = true
+			}
+		}
+		return len(pages)
 	}
 	// A third of the pages: heads may alternate between left and right pages.
 	need := max(2, (len(pages)+2)/3)
@@ -382,12 +588,139 @@ func runningLines(pages []PageLayout) map[[2]int]bool {
 			if band == 0 {
 				continue
 			}
-			if pageNumber.MatchString(l.Text) || len(pages) >= 2 && count[fmt.Sprint(band, key(l.Text))] >= need {
+			// A page's number, alone on its row (not a table's cell, nor a
+			// piece of a line the detector cut).
+			if pageNumber.MatchString(l.Text) && len(rowOf(p.Lines, l.Box)) == 1 {
+				out[[2]int{pi, li}] = true
+				continue
+			}
+			if len(pages) < 2 || cell(l, p) {
+				continue
+			}
+			a := place{pi, rel(l.Box, p), (l.Box.Y1 - l.Box.Y0) / p.Height, false, rowNums(p.Lines, l.Box)}
+			if count(fmt.Sprint(band, key(l.Text)), a, p.Height/p.Width) >= need {
 				out[[2]int{pi, li}] = true
 			}
 		}
 	}
 	return out
+}
+
+// ruledCell reports a line (box b, pieces lines side by side on its row)
+// in a table's cell: between rules across just over and under it; crossed
+// on its row by three rules down or more; or, a row of two cells or more,
+// between two rules across as wide (a table with rules over and under it
+// only).
+func ruledCell(b Box, rules []Box, pieces int) bool {
+	h := b.Y1 - b.Y0
+	cx, cy := (b.X0+b.X1)/2, (b.Y0+b.Y1)/2
+	over, under, down := false, false, 0
+	var above, below []Box // rules across over it and under it
+	for _, r := range joinRules(rules, ruleTouch*h) {
+		w, t := r.X1-r.X0, r.Y1-r.Y0
+		switch {
+		case w >= ruleAspect*t && r.X0 <= cx && r.X1 >= cx:
+			y := (r.Y0 + r.Y1) / 2
+			if y <= b.Y0+0.25*h {
+				over = over || y >= b.Y0-2*h
+				above = append(above, r)
+			}
+			if y >= b.Y1-0.25*h {
+				under = under || y <= b.Y1+2*h
+				below = append(below, r)
+			}
+		case t >= ruleAspect*w && r.Y0 <= cy && r.Y1 >= cy:
+			down++
+		}
+	}
+	if over && under || down >= 3 {
+		return true
+	}
+	if pieces >= 2 {
+		for _, a := range above {
+			for _, z := range below {
+				if math.Abs(a.X0-z.X0) < h && math.Abs(a.X1-z.X1) < h {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// rowOf is the lines on the row of b, b among them: their middles within
+// half a line height of its.
+func rowOf(lines []LayoutLine, b Box) []Box {
+	h := b.Y1 - b.Y0
+	cy := (b.Y0 + b.Y1) / 2
+	var out []Box
+	for _, l := range lines {
+		if math.Abs((l.Box.Y0+l.Box.Y1)/2-cy) < 0.5*h {
+			out = append(out, l.Box)
+		}
+	}
+	return out
+}
+
+// tableRow reports a line (box b) in a row of a table with no rules: a row
+// of three cells or more, next to another (less than two lines and a half
+// apart) of as many, each cell over or under one of its; or a row of two
+// cells, next to two such rows on one side, as far apart (a running head
+// stands further from the text than its lines from each other).
+func tableRow(lines []LayoutLine, b Box) bool {
+	row := rowOf(lines, b)
+	if len(row) < 2 {
+		return false
+	}
+	h := b.Y1 - b.Y0
+	mid := func(r Box) float64 { return (r.Y0 + r.Y1) / 2 }
+	// The row next to r on side dir (1 under, -1 over), aligned with it.
+	next := func(r []Box, at Box, dir float64) []Box {
+		var best []Box
+		dist := math.Inf(1)
+		for _, l := range lines {
+			o := l.Box
+			d := dir * (mid(o) - mid(at))
+			gap := dir * (o.Y0 - at.Y1)
+			if dir < 0 {
+				gap = at.Y0 - o.Y1
+			}
+			if d <= 0.5*h || gap >= 2.5*h || d >= dist {
+				continue
+			}
+			n := rowOf(lines, o)
+			if len(n) < len(r) {
+				continue
+			}
+			aligned := 0
+			for _, c := range r {
+				for _, e := range n {
+					if min(c.X1, e.X1) > max(c.X0, e.X0) {
+						aligned++
+						break
+					}
+				}
+			}
+			if aligned == len(r) {
+				best, dist = n, d
+			}
+		}
+		return best
+	}
+	for _, dir := range []float64{1, -1} {
+		n1 := next(row, b, dir)
+		if n1 == nil {
+			continue
+		}
+		if len(row) >= 3 {
+			return true
+		}
+		n2 := next(n1, n1[0], dir)
+		if n2 != nil && math.Abs(math.Abs(mid(n1[0])-mid(b))-math.Abs(mid(n2[0])-mid(n1[0]))) < 0.25*h {
+			return true
+		}
+	}
+	return false
 }
 
 // repeatedFigures are the pictures drawn on many pages: on three pages and
@@ -439,6 +772,9 @@ type block struct {
 	link   string       // a figure's
 	marker string       // a list item's mark, as written
 	cells  [][][]mdLine // a table's, by row and column
+	cols   []float64    // a table's columns, their left edges in page widths
+	spans  [][2]float64 // a table's columns' text, in page widths (columnSpans)
+	width  float64      // a table's page's width, in its lines' unit
 }
 
 // pageBlocks cuts the lines of page pi into blocks, and puts its figures
@@ -449,7 +785,19 @@ func (d *mdDoc) pageBlocks(pi int, p PageLayout) []*block {
 	var cur *block
 	// Tables first: their lines make their cells, not blocks.
 	inTable := map[int]*mdTable{}
-	for _, t := range findTables(lines, p.Rules, lineHeight(lines)) {
+	tables := findTables(lines, p.Rules, lineHeight(lines), pageSpacing(p, lines, lineHeight(lines)))
+	if d.carry != nil {
+		taken := map[int]bool{}
+		for _, t := range tables {
+			for _, i := range t.lines {
+				taken[i] = true
+			}
+		}
+		if t := carriedRows(lines, taken, d.carry, p.Width, lineHeight(lines)); t != nil {
+			tables = append(tables, t)
+		}
+	}
+	for _, t := range tables {
 		for _, i := range t.lines {
 			inTable[i] = t
 		}
@@ -459,7 +807,7 @@ func (d *mdDoc) pageBlocks(pi int, p PageLayout) []*block {
 		if t, ok := inTable[li]; ok {
 			if !placed[t] {
 				placed[t] = true
-				blocks = append(blocks, t.block(lines, pi))
+				blocks = append(blocks, t.block(lines, pi, p.Width))
 			}
 			cur = nil
 			continue
@@ -524,6 +872,17 @@ func (d *mdDoc) pageBlocks(pi int, p PageLayout) []*block {
 			break
 		}
 		b.kind = noteBlock
+	}
+	// A table that ends the page may go on over the next.
+	d.carry = nil
+	for i := len(blocks) - 1; i >= 0; i-- {
+		if k := blocks[i].kind; k == noteBlock || k == figureBlock {
+			continue
+		}
+		if b := blocks[i]; b.kind == tableBlock {
+			d.carry = &carry{b.cols, b.spans, rowBlank(b.cells) / b.width}
+		}
+		break
 	}
 	return d.placeFigures(pi, p, blocks)
 }
@@ -1085,8 +1444,14 @@ func lineHeight(lines []mdLine) float64 {
 }
 
 // block is the table as a block of page pi.
-func (t *mdTable) block(lines []mdLine, pi int) *block {
-	b := &block{kind: tableBlock, page: pi}
+func (t *mdTable) block(lines []mdLine, pi int, width float64) *block {
+	b := &block{kind: tableBlock, page: pi, width: width}
+	for _, c := range t.cols {
+		b.cols = append(b.cols, c/width)
+	}
+	for _, s := range t.spans {
+		b.spans = append(b.spans, [2]float64{s[0] / width, s[1] / width})
+	}
 	for _, i := range t.lines {
 		b.lines = append(b.lines, lines[i])
 	}

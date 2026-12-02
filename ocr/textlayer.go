@@ -14,12 +14,18 @@ import (
 // A PDF is an open PDF file, whose pages' text layers can be read instead
 // of recognized: a born-digital page holds its text, with no reading
 // errors. The pages themselves are not rendered: reading a page without a
-// sound text layer (a scan) takes an image of it.
+// sound text layer (a scan) takes an image of it. A PDF keeps what it
+// measures on its pages: it is not safe for concurrent use.
 type PDF struct {
-	pages []*pdf.Page
+	pages   []*pdf.Page
+	gutters map[[2]int][][2]float64 // by page and way, its text layer's (pageGutters)
+	words   map[int]float64         // by page, its blank between words (pageWord)
 	// Math writes the formulas of the text layers as LaTeX between
 	// dollars ($\frac{1}{2}$), where they are set with math fonts.
 	Math bool
+	// ColumnGap is the narrowest blank, in spaces between words, that cuts
+	// a line of a text layer into a table's cells (0: DefaultColumnGap).
+	ColumnGap float64
 }
 
 // OpenPDF reads the structure of a PDF file.
@@ -61,6 +67,11 @@ type TextLayer struct {
 	// made the file. Its lines are there, not trusted: TrustOCR uses them.
 	OCRLayer bool
 	bad      string // the layer's font map is broken
+
+	gutters      [][2]float64 // where level lines were cut at a gutter (splitGutters)
+	wantsGutters bool         // a gap could have been cut at the page before's gutters
+	wordEm       float64      // the blank between its words, in ems (wordEms)
+	wordSure     bool         // measured on enough of them
 }
 
 // TrustOCR uses an OCR layer as the page's text when it passes the other
@@ -72,6 +83,109 @@ func (t *TextLayer) TrustOCR() {
 	}
 }
 
+// layerLines lays out the glyphs of page i in lines. Gaps of level lines
+// that too few lines show to be gutters are cut at the gutters of the page
+// before or after, if set the same way: a table's first or last rows, on
+// the foot or the top of a page.
+func (p *PDF) layerLines(i int, glyphs []pdf.Glyph, rules []pdf.Rule) *TextLayer {
+	w, h := p.pages[i].Size()
+	t := p.measured(i, glyphs, rules, nil)
+	if t.wantsGutters && t.Turns == 0 {
+		var known [][2]float64
+		if i > 0 {
+			known = append(known, p.pageGutters(i-1, -1, gutterPages)...)
+		}
+		if i+1 < len(p.pages) {
+			known = append(known, p.pageGutters(i+1, 1, gutterPages)...)
+		}
+		if len(known) > 0 {
+			t = layerLines(glyphs, rules, w, h, p.Math, p.ColumnGap, t.wordEm, known)
+		}
+	}
+	return t
+}
+
+// measured lays out the glyphs of page i in lines, its blank between words
+// taken from a page near when too few are measured on it (nearWord).
+func (p *PDF) measured(i int, glyphs []pdf.Glyph, rules []pdf.Rule, known [][2]float64) *TextLayer {
+	w, h := p.pages[i].Size()
+	t := layerLines(glyphs, rules, w, h, p.Math, p.ColumnGap, 0, known)
+	if !t.wordSure {
+		if word := p.nearWord(i); word > 0 {
+			t = layerLines(glyphs, rules, w, h, p.Math, p.ColumnGap, word, known)
+		}
+	}
+	return t
+}
+
+// gutterPages is the most pages a table's gutters are taken over.
+const gutterPages = 8
+
+// pageGutters are the gutters of page i's text layer (splitGutters,
+// rowGutters), from x to x, nil for a page set sideways; those it takes
+// from the pages before it (dir -1) or after it (dir 1) with them, page by
+// page, depth pages at most: a table over pages, its rows few on each.
+func (p *PDF) pageGutters(i, dir, depth int) [][2]float64 {
+	key := [2]int{i, dir}
+	if g, ok := p.gutters[key]; ok {
+		return g
+	}
+	pg := p.pages[i]
+	w, h := pg.Size()
+	glyphs, rules := pg.Text()
+	t := p.measured(i, glyphs, rules, nil)
+	if t.wantsGutters && t.Turns == 0 {
+		if n := i + dir; n >= 0 && n < len(p.pages) && depth > 1 {
+			if known := p.pageGutters(n, dir, depth-1); len(known) > 0 {
+				t = layerLines(glyphs, rules, w, h, p.Math, p.ColumnGap, t.wordEm, known)
+			}
+		}
+	}
+	var g [][2]float64
+	if t.Turns == 0 {
+		g = append(t.gutters, rowGutters(t.Boxes)...)
+	}
+	if p.gutters == nil {
+		p.gutters = map[[2]int][][2]float64{}
+	}
+	p.gutters[key] = g
+	return g
+}
+
+// rowGutters are the gutters between the lines of a page side by side
+// (boxes): the blank that three rows or more leave between two of their
+// lines, half a line high wide at least.
+func rowGutters(boxes []Box) [][2]float64 {
+	var gaps [][2]float64
+	for i, a := range boxes {
+		h := a.Y1 - a.Y0
+		next := math.Inf(1) // the nearest line on its right, on its row
+		for j, b := range boxes {
+			if j != i && b.X0 >= a.X1 && min(a.Y1, b.Y1)-max(a.Y0, b.Y0) > 0.5*h {
+				next = min(next, b.X0)
+			}
+		}
+		if !math.IsInf(next, 1) && next-a.X1 >= 0.5*h {
+			gaps = append(gaps, [2]float64{a.X1, next})
+		}
+	}
+	// Blanks that overlap, together: their common part.
+	sort.Slice(gaps, func(i, j int) bool { return gaps[i][0] < gaps[j][0] })
+	var out [][2]float64
+	for i := 0; i < len(gaps); {
+		lo, hi := gaps[i][0], gaps[i][1]
+		j := i + 1
+		for ; j < len(gaps) && gaps[j][0] < hi; j++ {
+			lo, hi = max(lo, gaps[j][0]), min(hi, gaps[j][1])
+		}
+		if j-i >= 3 && hi > lo {
+			out = append(out, [2]float64{lo, hi})
+		}
+		i = j
+	}
+	return out
+}
+
 // TextLayer reads the text layer of page i (from 0) and checks it.
 func (p *PDF) TextLayer(i int) (*TextLayer, error) {
 	if i < 0 || i >= len(p.pages) {
@@ -80,7 +194,7 @@ func (p *PDF) TextLayer(i int) (*TextLayer, error) {
 	pg := p.pages[i]
 	w, h := pg.Size()
 	glyphs, rules, images := pg.Content()
-	t := layerLines(glyphs, rules, w, h, p.Math)
+	t := p.layerLines(i, glyphs, rules)
 	for _, r := range rules {
 		x0, y0, x1, y1 := turnBox(r.X0, r.Y0, r.X1, r.Y1, w, h, t.Turns)
 		t.Rules = append(t.Rules, Box{x0, y0, x1, y1})
@@ -111,7 +225,9 @@ type layerLine struct {
 	size   float64
 }
 
-func layerLines(glyphs []pdf.Glyph, rules []pdf.Rule, w, h float64, formulas bool) *TextLayer {
+// known are the gutters of the page before, where a line's gaps may be cut
+// (splitGutters).
+func layerLines(glyphs []pdf.Glyph, rules []pdf.Rule, w, h float64, formulas bool, columnGap, wordEm float64, known [][2]float64) *TextLayer {
 	t := &TextLayer{Width: w, Height: h}
 	invisible, bad, unmapped := 0, 0, 0
 	quarters := [4]int{}
@@ -187,7 +303,17 @@ func layerLines(glyphs []pdf.Glyph, rules []pdf.Rule, w, h float64, formulas boo
 		cur.glyphs = []layerGlyph{lg}
 		lines = append(lines, cur)
 	}
-	lines = splitGutters(mergeLines(lines))
+	ratio := DefaultColumnGap
+	if columnGap > 0 {
+		ratio = columnGap
+	}
+	lines = mergeLines(lines)
+	word, sure := wordEms(lines)
+	if wordEm > 0 {
+		word, sure = wordEm, true
+	}
+	t.wordEm, t.wordSure = word, sure
+	lines, t.gutters, t.wantsGutters = splitGutters(lines, ratio, word, known)
 	if t.Turns == 0 {
 		lines = splitAtFrames(lines, rules)
 	}
@@ -204,7 +330,7 @@ func layerLines(glyphs []pdf.Glyph, rules []pdf.Rule, w, h float64, formulas boo
 		}
 		style.check(text)
 		t.Boxes = append(t.Boxes, l.box())
-		t.Lines = append(t.Lines, Line{Text: text, Confidence: 1, Style: style})
+		t.Lines = append(t.Lines, Line{Text: text, Confidence: 1, Style: style, WordGap: word * l.size})
 	}
 	if formulas {
 		t.Boxes, t.Lines = joinFormulaRows(t.Boxes, t.Lines)
@@ -394,17 +520,18 @@ func mergeLines(lines []*layerLine) []*layerLine {
 }
 
 // splitGutters cuts lines across a narrow column gutter: at a gap of at
-// least gutterEm and twice the line's gap between words, when at least
-// gutterLines lines near it are blank there too.
-func splitGutters(lines []*layerLine) []*layerLine {
-	const (
-		gutterEm    = 0.8
-		gutterLines = 3
-	)
-	var out []*layerLine
+// least ratio spaces between words (word, the page's, in ems; the line's
+// own, if wider: a justified line's), when at least
+// gutterLines lines near it are blank there too, or when the gap holds one
+// of the known gutters overlaps it (the page before's: the last rows of a
+// table, too few to show its gutters, on the next page). It returns the
+// gutters it cut at (the blank strips found there), and whether a gap of a
+// level line could have been cut at a known gutter.
+func splitGutters(lines []*layerLine, ratio, word float64, known [][2]float64) (out []*layerLine, gutters [][2]float64, wanted bool) {
+	const gutterLines = 3
 	for i, l := range lines {
 		ink := l.ink()
-		word := medianWordGap(ink)
+		own := medianWordGap(ink, ratio*word)
 		start := 0
 		var pieces []*layerLine
 		for k := 1; k < len(ink); k++ {
@@ -412,23 +539,71 @@ func splitGutters(lines []*layerLine) []*layerLine {
 			gap := b.u0 - a.u1
 			// In the size of the glyphs either side: a drop cap's would
 			// hide the gutter of the line it starts.
-			if gap < gutterEm*max(a.size, b.size) || gap < 2*word {
+			if gap < ratio*max(own, word*max(a.size, b.size)) {
 				continue
 			}
-			c, w := (a.u1+b.u0)/2, gap/4
+			// A strip of the gap, narrow (a column's gutter may be narrower
+			// than the gap of a line), at its middle or nearer either end (a table's column edge, its cells set
+			// centred or right in one column and left in the next), blank
+			// in the rows near: rows with a line near the strip, or with
+			// text either side of it (a table's short cells in wide
+			// columns), none across it.
+			w := min(gap/8, 0.15*l.size)
+			steps := int(math.Ceil(gap / w))
 			n := 0
-			for j, o := range lines {
-				if j == i || o.angle != l.angle || abs(o.v0-l.v0) > 12*l.size || o.u1 < c-2*l.size-gap || o.u0 > c+2*l.size+gap {
-					continue
+			c := 0.0
+			type rowState struct{ near, left, right, across bool }
+			for step := 1; step < steps && n < gutterLines; step++ {
+				c = a.u1 + gap*float64(step)/float64(steps)
+				rows := map[int]*rowState{}
+				for j, o := range lines {
+					if j == i || o.angle != l.angle || abs(o.v0-l.v0) > 12*l.size || abs(o.v0-l.v0) < 0.5*l.size {
+						continue
+					}
+					k := int(math.Round(o.v0 / (0.5 * l.size)))
+					r := rows[k]
+					if r == nil {
+						r = &rowState{}
+						rows[k] = r
+					}
+					switch {
+					case o.inkWithin(c-w, c+w):
+						r.across = true
+					case o.u1 >= c-2*l.size-gap && o.u0 <= c+2*l.size+gap:
+						r.near = true
+					}
+					r.left = r.left || o.u1 <= c-w
+					r.right = r.right || o.u0 >= c+w
 				}
-				if !o.inkWithin(c-w, c+w) {
-					n++
+				n = 0
+				for _, r := range rows {
+					if !r.across && (r.near || r.left && r.right) {
+						n++
+					}
 				}
 			}
 			if n >= gutterLines {
-				pieces = append(pieces, l.piece(ink[start:k]))
-				start = k
+				if l.angle == 0 {
+					gutters = append(gutters, [2]float64{c - w, c + w})
+				}
+			} else if l.angle == 0 {
+				wanted = true
+				in := false
+				for _, k := range known {
+					if k[0] < b.u0-0.1*b.size && k[1] > a.u1+0.1*a.size {
+						in = true
+						gutters = append(gutters, [2]float64{max(k[0], a.u1), min(k[1], b.u0)})
+						break
+					}
+				}
+				if !in {
+					continue
+				}
+			} else {
+				continue
 			}
+			pieces = append(pieces, l.piece(ink[start:k]))
+			start = k
 		}
 		if start == 0 {
 			out = append(out, l)
@@ -436,7 +611,7 @@ func splitGutters(lines []*layerLine) []*layerLine {
 		}
 		out = append(out, append(pieces, l.piece(ink[start:]))...)
 	}
-	return out
+	return out, gutters, wanted
 }
 
 // splitAtFrames cuts lines at a table's edge, a gap in a line where rules
@@ -535,10 +710,14 @@ func (l *layerLine) ink() []layerGlyph {
 	return gs
 }
 
-func medianWordGap(ink []layerGlyph) float64 {
+// medianWordGap is the median gap between the words of a line, the gaps
+// of most ems or more (a gutter, a table's columns) left out: a line of
+// two cells of a word each has none.
+func medianWordGap(ink []layerGlyph, most float64) float64 {
 	var gaps []float64
 	for k := 1; k < len(ink); k++ {
-		if gap := ink[k].u0 - ink[k-1].u1; gap > spaceGap*min(ink[k].size, ink[k-1].size) {
+		size := min(ink[k].size, ink[k-1].size)
+		if gap := ink[k].u0 - ink[k-1].u1; gap > spaceGap*size && gap < most*max(ink[k].size, ink[k-1].size) {
 			gaps = append(gaps, gap)
 		}
 	}
@@ -579,6 +758,92 @@ func (l *layerLine) box() Box {
 		y0, y1 = min(y0, y), max(y1, y)
 	}
 	return Box{x0, y0, x1, y1}
+}
+
+// wordEms is the blank between two words of a page's lines, in ems: across
+// the spaces it draws (with its tracking), or, drawing none (TeX), its
+// gaps between glyphs as wide as a space, the narrower (a table's cells
+// set apart by wider ones may outnumber them); defaultWordEms with too
+// few. It reports whether enough were measured: two spaces drawn, or
+// minSureGaps gaps.
+func wordEms(lines []*layerLine) (float64, bool) {
+	var across, gaps []float64
+	for _, l := range lines {
+		var last *layerGlyph
+		space := false
+		for k := range l.glyphs {
+			g := &l.glyphs[k]
+			if g.space {
+				space = true
+				continue
+			}
+			if last != nil {
+				size := min(g.size, last.size)
+				gap := (g.u0 - last.u1) / size
+				switch {
+				case space:
+					across = append(across, gap)
+				case gap > spaceGap && gap < gapSplit:
+					gaps = append(gaps, gap)
+				}
+			}
+			last, space = g, false
+		}
+	}
+	median := func(v []float64) float64 {
+		sort.Float64s(v)
+		return v[len(v)/2]
+	}
+	switch {
+	case len(across) >= 2: // a space drawn is a space
+		return max(spaceGap, median(across)), true
+	case len(gaps) >= minWordGaps:
+		sort.Float64s(gaps)
+		return gaps[len(gaps)/4], len(gaps) >= minSureGaps
+	}
+	return defaultWordEms, false
+}
+
+// minSureGaps is the fewest gaps between glyphs, no space drawn, that
+// measure a page's blank between words: fewer may be a table's columns
+// only.
+const minSureGaps = 20
+
+// pageWord is the blank between the words of page i's text layer, in ems,
+// 0 when too few are measured there (wordEms).
+func (p *PDF) pageWord(i int) float64 {
+	if w, ok := p.words[i]; ok {
+		return w
+	}
+	pg := p.pages[i]
+	w, h := pg.Size()
+	glyphs, rules := pg.Text()
+	t := layerLines(glyphs, rules, w, h, p.Math, p.ColumnGap, 0, nil)
+	word := 0.0
+	if t.wordSure {
+		word = t.wordEm
+	}
+	if p.words == nil {
+		p.words = map[int]float64{}
+	}
+	p.words[i] = word
+	return word
+}
+
+// nearWord is the blank between words of the page nearest page i that
+// measures it, gutterPages away at most (a page of a few rows of a table,
+// all its gaps between columns, has its document's spaces); 0 with none.
+func (p *PDF) nearWord(i int) float64 {
+	for d := 1; d <= gutterPages; d++ {
+		for _, n := range []int{i - d, i + d} {
+			if n >= 0 && n < len(p.pages) {
+				if w := p.pageWord(n); w > 0 {
+					return w
+				}
+			}
+		}
+	}
+	return 0
 }
 
 // spaceGap is the gap between two glyphs, in ems, from which they are
@@ -714,6 +979,9 @@ func (t *TextLayer) Scaled(w, h int) ([]Box, []Line) {
 		boxes[i] = Box{b.X0 * sx, b.Y0 * sy, b.X1 * sx, b.Y1 * sy}
 	}
 	lines := append([]Line(nil), t.Lines...)
+	for i := range lines {
+		lines[i].WordGap *= sx
+	}
 	return boxes, lines
 }
 

@@ -197,14 +197,19 @@ func FindFigures(page *image.Gray, boxes []Box, lines []Line, rules []Box, known
 		}
 	}
 	cut := uint8(max(100, min(220, paper-50)))
+	// A dark pixel with a dark neighbour, right or below: a stroke's, not
+	// a speck of a scanner's noise.
+	dark := func(x, y int) bool {
+		row := page.Pix[y*page.Stride:]
+		return row[x] < cut && (x+1 < W && row[x+1] < cut || y+1 < H && page.Pix[(y+1)*page.Stride+x] < cut)
+	}
 	ink := make([]bool, bw*bh)
 	for by := 0; by < bh; by++ {
 		for bx := 0; bx < bw; bx++ {
 			n := 0
 			for y := by * bs; y < min(H, (by+1)*bs); y++ {
-				row := page.Pix[y*page.Stride:]
 				for x := bx * bs; x < min(W, (bx+1)*bs); x++ {
-					if row[x] < cut {
+					if dark(x, y) {
 						n++
 					}
 				}

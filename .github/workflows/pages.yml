@@ -1,0 +1,53 @@
+# Publishes the browser build of the demo (make -C demo wasm) on GitHub
+# Pages. The models are too large for git: they come from a release of
+# this repository, checked against its SHA256SUMS.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  MODEL_RELEASE: v0.1.0
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Download the models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$MODEL_RELEASE" --repo "$GITHUB_REPOSITORY" --dir release
+          (cd release && sha256sum -c SHA256SUMS)
+          mkdir -p demo/models
+          tar xzf "release/indecis-ocr-models-$MODEL_RELEASE.tar.gz" -C demo/models
+          cp release/lm.bin demo/models/
+      - run: make -C demo wasm
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: demo/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
