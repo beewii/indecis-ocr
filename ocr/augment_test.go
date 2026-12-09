@@ -1,0 +1,126 @@
+package ocr
+
+import (
+	"math"
+	"math/rand"
+	"testing"
+)
+
+// testLine is a map of rows x w with a bar of ink in its middle band.
+func testLine(w, rows int) []float32 {
+	ink := make([]float32, w*rows)
+	for y := rows/3 + 4; y < 2*rows/3-4; y++ {
+		for x := 10; x < w-10; x++ {
+			if x/6%2 == 0 {
+				ink[y*w+x] = 1
+			}
+		}
+	}
+	return ink
+}
+
+func TestDistortIdentity(t *testing.T) {
+	w, rows := 120, 96
+	ink := testLine(w, rows)
+	var tmp []float32
+	out, nw := distort(ink, w, rows, distortion{stretch: 1, tall: 1, period: 8, sqPer: 8}, &tmp)
+	if nw != w {
+		t.Fatalf("width %d, want %d", nw, w)
+	}
+	for i := range ink {
+		if math.Abs(float64(out[i]-ink[i])) > 1e-5 {
+			t.Fatalf("pixel %d: %v, want %v", i, out[i], ink[i])
+		}
+	}
+}
+
+func TestDistortKeepsInk(t *testing.T) {
+	w, rows := 200, 96
+	ink := testLine(w, rows)
+	sum := func(a []float32) (s float64) {
+		for _, v := range a {
+			s += float64(v)
+		}
+		return
+	}
+	var tmp []float32
+	r := rand.New(rand.NewSource(3))
+	for range 50 {
+		d := drawDistortion(r)
+		d.weight = 0
+		out, nw := distort(ink, w, rows, d, &tmp)
+		if want := int(float64(w)*d.stretch + 0.5); nw != want || len(out) != nw*rows {
+			t.Fatalf("width %d (%d values), want %d", nw, len(out), want)
+		}
+		// The ink follows the letters' width and height; a little leaves
+		// the map at its ends.
+		if got, want := sum(out), sum(ink)*d.stretch*d.tall; got < 0.8*want || got > 1.2*want {
+			t.Fatalf("ink %v, want about %v (%+v)", got, want, d)
+		}
+		for _, v := range out {
+			if v < 0 || v > 1.0001 {
+				t.Fatalf("ink value %v", v)
+			}
+		}
+	}
+}
+
+func TestStroke(t *testing.T) {
+	w, rows := 60, 96
+	ink := testLine(w, rows)
+	sum := func(a []float32) (s float64) {
+		for _, v := range a {
+			s += float64(v)
+		}
+		return
+	}
+	var tmp []float32
+	broad := append([]float32(nil), ink...)
+	stroke(broad, w, rows, 1, &tmp)
+	fine := append([]float32(nil), ink...)
+	stroke(fine, w, rows, -0.5, &tmp)
+	if !(sum(fine) < sum(ink) && sum(ink) < sum(broad)) {
+		t.Fatalf("ink fine %v, as is %v, broad %v", sum(fine), sum(ink), sum(broad))
+	}
+}
+
+func TestAugmentSource(t *testing.T) {
+	lines := []ShardLine{{Text: "a", W: 120, Rows: 96, Ink: testLine(120, 96)}}
+	read := func(share float64, seed int64) []ShardLine {
+		a := NewAugmentSource(NewMemorySource(lines, 1), share, seed)
+		var out []ShardLine
+		for range 20 {
+			l, err := a.Next()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(l.Ink) != l.W*l.Rows || l.Text != "a" {
+				t.Fatalf("line of %d values for %d x %d, text %q", len(l.Ink), l.W, l.Rows, l.Text)
+			}
+			out = append(out, l)
+		}
+		return out
+	}
+	for _, l := range read(0, 1) {
+		if l.W != 120 {
+			t.Fatalf("share 0: width %d", l.W)
+		}
+	}
+	a, b := read(1, 7), read(1, 7)
+	changed := false
+	for i := range a {
+		if a[i].W != b[i].W {
+			t.Fatalf("line %d: widths %d and %d from one seed", i, a[i].W, b[i].W)
+		}
+		changed = changed || a[i].W != 120
+	}
+	if !changed {
+		t.Fatal("share 1: no line changed")
+	}
+	// The source's own line is left as it was.
+	for i, v := range testLine(120, 96) {
+		if lines[0].Ink[i] != v {
+			t.Fatal("the source's line was written over")
+		}
+	}
+}

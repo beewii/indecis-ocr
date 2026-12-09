@@ -242,6 +242,7 @@ func runOCRTrain(args []string) error {
 	buffer := fs.Int("buffer", 20000, "shuffle buffer, in lines")
 	evalEvery := fs.Int("eval-every", 1000, "validation every n steps")
 	seed := fs.Int64("seed", 1, "random seed")
+	augment := fs.Float64("augment", 0, "share of the lines distorted as hands vary (slant, width, slope, wavy baseline, stroke weight): for handwriting")
 	fs.Parse(args)
 	if err := required(fs, "train", "out"); err != nil {
 		return err
@@ -294,6 +295,12 @@ func runOCRTrain(args []string) error {
 		if src, err = ocr.NewMixSource(sources, weights, *seed+100); err != nil {
 			return err
 		}
+	}
+	if *augment < 0 || *augment > 1 {
+		return fmt.Errorf("-augment: %v is not a share", *augment)
+	}
+	if *augment > 0 {
+		src = ocr.NewAugmentSource(src, *augment, *seed+200)
 	}
 
 	var m *linerec.Model
