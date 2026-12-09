@@ -2,7 +2,7 @@
 CC BY-SA 4.0): photographs and scans of Open Images, every piece of text
 outlined as words, lines and paragraphs.
 
-    python3 tools/ocrsynth/hiertext_lines.py [-hw] hiertext/validation.jsonl.gz hiertext/validation out-dir
+    python3 tools/ocrsynth/hiertext_lines.py [-hw] hiertext/validation.jsonl.gz hiertext/validation out-dir [max-degrees]
 
 Writes out-dir/lines.jsonl (ocr.Sample): the legible printed lines lying
 within 3° of level, with the box around their outline; and
@@ -13,7 +13,9 @@ paths point into the image directory.
 
 With -hw, the handwritten lines instead (source "hiertext-hw"), and the
 pages among those that hold one at least: the same lines, printed or
-handwritten, labeled the same way.
+handwritten, labeled the same way. max-degrees (3 by default, 5 at most)
+is how far from level the lines written to lines.jsonl may lie: 5 gives
+a fifth more handwritten lines to train on.
 """
 
 import gzip
@@ -53,6 +55,7 @@ def main():
     hw = "-hw" in args
     if hw:
         args.remove("-hw")
+    max_deg = min(float(args.pop()), 5) if len(args) == 4 else 3
     src, img_dir, out = args
     source = "hiertext-hw" if hw else "hiertext"
     os.makedirs(out, exist_ok=True)
@@ -80,7 +83,7 @@ def main():
                     boxes.append(b)
                     texts.append(l["text"] if l["legible"] else "")
                     written = written or l["handwritten"]
-                    if (l["legible"] and l["handwritten"] == hw and abs(deg) <= 3 and h >= 8
+                    if (l["legible"] and l["handwritten"] == hw and abs(deg) <= max_deg and h >= 8
                             and l["text"].strip() and b[2] - b[0] >= h):
                         lf.write(json.dumps({"image": image, "box": b, "text": l["text"],
                                              "meta": {"source": source}}, ensure_ascii=False) + "\n")
