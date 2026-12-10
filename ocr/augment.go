@@ -90,9 +90,11 @@ func distort(ink []float32, w, rows int, d distortion, tmp *[]float32) ([]float3
 		fx := float64(x)
 		// The source column: the stretch undone, the pace changed by a
 		// wave gentler than the stretch, so that columns keep their order.
-		// The wave dies out over its last period at each end, where it
-		// would push the line's first or last letters out of the map.
-		ends := min(1, fx/sq, (float64(nw-1)-fx)/sq)
+		// The wave dies out over a sixth of its period at each end, where
+		// it would push the line's first or last letters out of the map:
+		// short enough to leave short lines their pace, long enough for
+		// the columns to keep their order.
+		ends := min(1, 6*fx/sq, 6*(float64(nw-1)-fx)/sq)
 		sx := fx/d.stretch + ends*d.squeeze*sq/(2*math.Pi)*math.Sin(2*math.Pi*fx/sq+d.sqPhase)
 		dy := slope*(fx-float64(nw)/2) + d.wave*h*math.Sin(2*math.Pi*fx/(d.period*h)+d.phase)
 		for y := range rows {

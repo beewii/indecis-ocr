@@ -112,6 +112,15 @@ func TestDistortPaceKeepsEnds(t *testing.T) {
 					}
 					return
 				}
+				// The pace does change between the ends: some column
+				// comes from another than its own.
+				var moved float64
+				for x := range nw {
+					moved = max(moved, math.Abs(col(x)-float64(1+x*(rows-1)/(w-1))))
+				}
+				if w >= 300 && moved < 0.5 {
+					t.Fatalf("width %d, period %v, phase %v: no column moved", w, per, phase)
+				}
 				if first, last := col(0), col(nw-1); math.Abs(first-1) > 0.01 || math.Abs(last-float64(rows)) > 0.01 {
 					t.Fatalf("width %d, period %v, phase %v: ends hold %v and %v rows of ink, want 1 and %d", w, per, phase, first, last, rows)
 				}
