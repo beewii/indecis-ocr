@@ -4,6 +4,7 @@ import (
 	"math"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/beewii/indecis-ocr/ocr"
@@ -60,7 +61,11 @@ func TestTrainSource(t *testing.T) {
 		if err != nil {
 			continue
 		}
-		if want := 1 + min(1, len(c.mix)); len(paths) != want {
+		want := 1
+		if c.mix != "" {
+			want += strings.Count(c.mix, ";") + 1
+		}
+		if len(paths) != want {
 			t.Errorf("%s: %d shards, want %d", c.name, len(paths), want)
 		}
 		seen := map[string]int{}
