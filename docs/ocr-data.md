@@ -18,6 +18,10 @@ Data used to train and measure the line recognizer (see [ocr-plan.md](ocr-plan.m
 | Wikipedia in 39 more languages (Latin, Cyrillic and Greek scripts), 1,000 to 20,000 paragraphs each (`tools/ocrsynth/wiki_rows.py`, through the Hugging Face dataset viewer) | CC BY-SA 4.0 | Running text for the 680-character recognizer (v6), rendered; 800 kB of each also feed the language model |
 | Fonts: 27 script and handwriting-style families of Google Fonts (`fonts-script`) | SIL Open Font License 1.1, Apache 2.0 | Lines in cursive typefaces, as letters and invitations set them |
 | HierText train split (Open Images photographs and scans, lines outlined and transcribed) | CC BY-SA 4.0 | Photographed text: the legible printed lines within 3° of level (`tools/ocrsynth/hiertext_lines.py`) |
+| HierText train split, handwritten lines (handwriting trial) | CC BY-SA 4.0 | The legible handwritten lines within 5° of level: 15,133 lines (`hiertext_lines.py -hw … 5`) |
+| GNHK, train split (handwriting trial; `aryaman27/goodnotes-handwritten-dataset` on Hugging Face, which holds 325 of its 515 photographs) | CC BY 4.0 | Photographed notes in English: 3,167 lines within 5° of level (`gnhk_lines.py … 5`) |
+| Copiste d'un jour (`banq-dcn/Copiste-d-un-jour` on GitHub; handwriting trial) | CC BY 4.0 | Contemporary Québécois handwriting, Wikipedia summaries copied by 267 volunteers: 6,163 lines (`alto_lines.py -cremma`) |
+| OpenHand-Synth (`to-be/OpenHand-Synth`, train split; handwriting trial) | CC BY 4.0 | Synthetic handwriting in 15 languages of the Latin script, French included: 100,329 lines (`tools/ocrsynth/openhand_lines.py`) |
 
 Fonts only shape the rendered images; the model contains none of them. Variable fonts are instantiated at weights 400 and 700 with `fonttools varLib.instancer` (x/image cannot read variable fonts' metrics).
 
