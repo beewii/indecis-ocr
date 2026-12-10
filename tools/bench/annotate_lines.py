@@ -9,7 +9,8 @@ PDF pages are rendered (pdftoppm, in grey) and images copied to
 OUT-DIR/pages/, a photograph stored turned (EXIF orientation) written
 upright, as a browser shows it and as Go's decoders do not; `indecis-ocr
 page` reads them, neither straightened nor turned, so its boxes are those
-of the files. Two files of the same name get pages of different names. OUT-DIR/annotate.html then
+of the files. Two files of the same name get pages of different names,
+in one run or over several (OUT-DIR/pages/sources.json keeps which). OUT-DIR/annotate.html then
 shows each page with its lines: correct each reading, mark it handwritten
 or printed (or leave it out), draw the lines the detector missed (drag on
 the page), then save lines.jsonl (ocr.Sample: image, box, text,
@@ -173,14 +174,17 @@ def main():
 
     pages_dir = os.path.join(a.out, "pages")
     os.makedirs(pages_dir, exist_ok=True)
-    pages, stems = [], {}
+    # Which file each page name stands for, over the runs: another file of
+    # the same name gets another page name, and keeps it.
+    names_path = os.path.join(pages_dir, "sources.json")
+    names = json.load(open(names_path, encoding="utf-8")) if os.path.exists(names_path) else {}
+    pages = []
     for f in a.files:
-        stem, ext = os.path.splitext(os.path.basename(f))
-        # A second file of the same name gets another: the same over runs
-        # given the same files in the same order.
-        n = stems[stem.lower()] = stems.get(stem.lower(), 0) + 1
-        if n > 1:
-            stem = f"{stem}~{n}"
+        base, ext = os.path.splitext(os.path.basename(f))
+        src, stem, n = os.path.abspath(f), base, 1
+        while names.setdefault(stem.lower(), src) != src:
+            n += 1
+            stem = f"{base}~{n}"
         if ext.lower() == ".pdf":
             # Rendered apart: pdftoppm writes over the pages of an earlier
             # run, which a listing of pages/ before and after would miss.
@@ -200,6 +204,8 @@ def main():
             dst = os.path.join(pages_dir, stem + ext)
             shutil.copyfile(f, dst)
         pages.append(dst)
+    with open(names_path, "w", encoding="utf-8") as nf:
+        json.dump(names, nf, ensure_ascii=False, indent=1)
     if not pages:
         sys.exit("no pages")
 
