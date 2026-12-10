@@ -15,9 +15,12 @@ or printed (or leave it out), draw the lines the detector missed (drag on
 the page), then save lines.jsonl (ocr.Sample: image, box, text,
 meta.source "beewii", meta.kind "hw" or "print"): the browser downloads it,
 move it into OUT-DIR, against which its image paths are written. Edits
-are kept by the browser meanwhile, and over later runs on OUT-DIR, which
-add the lines of pages not seen before; "Tout relire" drops the edits for
-the lines just read. Measure with
+are kept by the browser meanwhile, and over later runs on OUT-DIR: a run
+adds the lines of the pages not seen before and leaves the others as they
+were corrected, whatever it read of them (with another detector, say).
+"Tout relire" starts the pages of this run over from the lines just read.
+lines.jsonl holds the lines of all the runs' pages, shown or not. Measure
+with
 
     indecis-ocr eval -model REC -lm LM -data OUT-DIR/lines.jsonl -by kind
 """
@@ -59,17 +62,21 @@ const KEY = "annotate:" + DATA.out;
 const fresh = lines => lines.map(l => ({...l, kind: ""}));
 let rows;
 try { rows = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+let seen = new Set();
 if (rows) {
   // Lines kept from an earlier run: only the pages it did not hold are new.
-  const seen = new Set(JSON.parse(localStorage.getItem(KEY + ":pages") || "null") || rows.map(r => r.image));
+  seen = new Set(JSON.parse(localStorage.getItem(KEY + ":pages") || "null") || rows.map(r => r.image));
   rows = rows.concat(fresh(DATA.lines.filter(l => !seen.has(l.image))));
-  for (const p of DATA.pages) seen.add(p);
-  try { localStorage.setItem(KEY + ":pages", JSON.stringify([...seen])); } catch (e) {}
 } else {
   rows = fresh(DATA.lines);
-  try { localStorage.setItem(KEY + ":pages", JSON.stringify(DATA.pages)); } catch (e) {}
 }
-function store() { try { localStorage.setItem(KEY, JSON.stringify(rows)); } catch (e) {} count(); }
+for (const p of DATA.pages) seen.add(p);
+// The lines and the pages they were read from are kept together: pages
+// marked as seen without their lines would lose them at the next load.
+function store() {
+  try { localStorage.setItem(KEY, JSON.stringify(rows)); localStorage.setItem(KEY + ":pages", JSON.stringify([...seen])); } catch (e) {}
+  count();
+}
 function count() {
   const hw = rows.filter(r => r.kind === "hw" && r.text.trim()).length;
   const pr = rows.filter(r => r.kind === "print" && r.text.trim()).length;
@@ -143,12 +150,12 @@ document.getElementById("save").onclick = () => {
   a.download = "lines.jsonl"; a.click();
 };
 document.getElementById("reset").onclick = () => {
-  if (!confirm("Abandonner toutes les corrections et repartir des lignes lues ?")) return;
-  rows = fresh(DATA.lines);
-  try { localStorage.setItem(KEY + ":pages", JSON.stringify(DATA.pages)); } catch (e) {}
+  if (!confirm("Abandonner les corrections des pages affichées et repartir des lignes lues ?")) return;
+  const shown = new Set(DATA.pages);
+  rows = rows.filter(r => !shown.has(r.image)).concat(fresh(DATA.lines));
   store(); render();
 };
-count(); render();
+store(); render();
 </script></body></html>
 """
 
