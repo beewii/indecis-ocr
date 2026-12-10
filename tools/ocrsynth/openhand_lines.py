@@ -23,7 +23,8 @@ from PIL import Image
 def cut_rows(rows, k):
     """The rows where an image of k lines is cut, from its ink per row: its
     first and last inked rows and, between two lines, the emptiest row near
-    an even split. None when ink runs across a cut."""
+    an even split. None when ink runs across a cut, or when the lines are
+too thin to look for one."""
     ys = np.nonzero(rows)[0]
     if len(ys) == 0:
         return None
@@ -34,6 +35,8 @@ def cut_rows(rows, k):
     for i in range(1, k):
         c = y0 + i * pitch
         lo, hi = int(c - 0.4 * pitch), int(c + 0.4 * pitch)
+        if hi <= lo:
+            return None
         y = lo + int(np.argmin(smooth[lo:hi]))
         if smooth[y] > 0.25 * smooth[y0:y1].max():
             return None
