@@ -227,7 +227,7 @@ func printRate(name string, e ocr.ErrorRate) {
 func runOCRTrain(args []string) error {
 	fs := flag.NewFlagSet("ocr train", flag.ExitOnError)
 	train := fs.String("train", "", "training shards (comma-separated patterns)")
-	mix := fs.String("mix", "", "other shard sets drawn at a fixed share whatever their size: 'patterns=share;patterns=share' (the -train shards get the rest)")
+	mix := fs.String("mix", "", "other shard sets drawn at a fixed share whatever their size: 'patterns=share;patterns=share' (the -train shards get the rest); 'patterns=share@0.7' distorts 0.7 of that set's lines, as -augment does")
 	val := fs.String("val", "", "validation lines (shard, or JSONL of samples)")
 	out := fs.String("out", "", "output directory (best model on -val)")
 	init := fs.String("init", "", "start from this recognizer instead of fresh weights")
@@ -242,7 +242,7 @@ func runOCRTrain(args []string) error {
 	buffer := fs.Int("buffer", 20000, "shuffle buffer, in lines")
 	evalEvery := fs.Int("eval-every", 1000, "validation every n steps")
 	seed := fs.Int64("seed", 1, "random seed")
-	augment := fs.Float64("augment", 0, "share of the lines distorted as hands vary (slant, width, slope, wavy baseline, stroke weight): for handwriting")
+	augment := fs.Float64("augment", 0, "share of the lines distorted as hands vary (slant, width, slope, wavy baseline, stroke weight): for handwriting (all sets; for some, see -mix)")
 	fs.Parse(args)
 	if err := required(fs, "train", "out"); err != nil {
 		return err
@@ -272,9 +272,16 @@ func runOCRTrain(args []string) error {
 		weights := []float64{1}
 		for i, entry := range strings.Split(*mix, ";") {
 			pat, share, ok := strings.Cut(entry, "=")
+			share, distorted, some := strings.Cut(share, "@")
 			w, err := strconv.ParseFloat(share, 64)
 			if !ok || err != nil || w <= 0 || w >= 1 {
 				return fmt.Errorf("-mix: %q is not patterns=share", entry)
+			}
+			var aug float64
+			if some {
+				if aug, err = strconv.ParseFloat(distorted, 64); err != nil || aug <= 0 || aug > 1 {
+					return fmt.Errorf("-mix: %q is not patterns=share@augment", entry)
+				}
 			}
 			ps, err := glob(pat)
 			if err != nil {
@@ -284,7 +291,11 @@ func runOCRTrain(args []string) error {
 			if err != nil {
 				return err
 			}
-			sources = append(sources, rs)
+			var ms ocr.LineSource = rs
+			if some {
+				ms = ocr.NewAugmentSource(rs, aug, *seed+200+int64(i)+1)
+			}
+			sources = append(sources, ms)
 			weights = append(weights, w)
 			weights[0] -= w
 			paths = append(paths, ps...)
