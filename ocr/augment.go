@@ -83,12 +83,15 @@ func distort(ink []float32, w, rows int, d distortion, tmp *[]float32) ([]float3
 	nw := max(1, int(float64(w)*d.stretch+0.5))
 	out := make([]float32, rows*nw)
 	sq := d.sqPer * h
+	// A long line's ends stay within half a line height of its middle:
+	// further, they would leave the map and their letters with them.
+	slope := max(-h/float64(nw), min(h/float64(nw), d.slope))
 	for x := range nw {
 		fx := float64(x)
 		// The source column: the stretch undone, the pace changed by a
 		// wave gentler than the stretch, so that columns keep their order.
 		sx := fx/d.stretch + d.squeeze*sq/(2*math.Pi)*math.Sin(2*math.Pi*fx/sq+d.sqPhase)
-		dy := d.slope*(fx-float64(nw)/2) + d.wave*h*math.Sin(2*math.Pi*fx/(d.period*h)+d.phase)
+		dy := slope*(fx-float64(nw)/2) + d.wave*h*math.Sin(2*math.Pi*fx/(d.period*h)+d.phase)
 		for y := range rows {
 			ry := float64(y) - cy - dy
 			out[y*nw+x] = bilinear(ink, w, rows, sx+d.slant*ry, cy+ry/d.tall)

@@ -65,6 +65,30 @@ func TestDistortKeepsInk(t *testing.T) {
 	}
 }
 
+// A long line keeps its ends whatever its slope.
+func TestDistortLongLine(t *testing.T) {
+	w, rows := 4000, 96
+	ink := make([]float32, w*rows)
+	for y := 32; y < 64; y++ {
+		for x := range w {
+			ink[y*w+x] = 1
+		}
+	}
+	for _, s := range []float64{-0.03, 0.03} {
+		d := distortion{stretch: 1, tall: 1, slope: s, period: 1, sqPer: 1}
+		out, nw := distort(ink, w, rows, d, new([]float32))
+		for _, x := range []int{0, nw - 1} {
+			var col float64
+			for y := range rows {
+				col += float64(out[y*nw+x])
+			}
+			if col < 31 {
+				t.Fatalf("slope %v: column %d holds %v of 32 rows of ink", s, x, col)
+			}
+		}
+	}
+}
+
 func TestStroke(t *testing.T) {
 	w, rows := 60, 96
 	ink := testLine(w, rows)
