@@ -93,7 +93,26 @@ A first trial went on from v8 ([ocr-hw.md](ocr-hw.md), phase 2, step 1), on the 
 - 30,000 more steps gave 3 points, and the last model knows GNHK's training lines by heart again (4.8%): more real hands is the lever, more than steps or synthetic lines.
 - French follows with no real French line in training, on RIMES's neat letters; far less on CREMMA Wikipedia's 168 hands.
 - The language model weighs more than on print (RIMES 26.8% to 22.6%); set for handwriting (`-lm-alpha 0.4 -lm-gate 1.01 -lm-beam 8`), a point and a half more on 400 of RIMES's validation lines.
-- Print was measured on those photographs only: not on HAL, CORD, SROIE nor old prints, where the plan allows 0.1 point.
+- That trial forgot print: HAL French 0.55% to 1.03%, CORD 1.65% to 4.35%, SROIE 2.95% to 4.46%, where the plan allows 0.1 point.
+
+A second trial went on from v8 again with the plan's shares: 70% of v8's printed lines (its synthetic sets, 22% to 25% of its real lines), 30% of handwritten lines, these alone distorted (`-mix 'patterns=share@0.7'`). The checkpoints are chosen on HierText's handwritten lines with 2,000 printed ones (CORD and English HAL, development splits). CER with the language model:
+
+| Set | Lines | v8 | first trial | 30,000 steps | 20,000 more, CORD at 5% | 15,000 more, Copiste d'un jour at 7% |
+| --- | --- | --- | --- | --- | --- | --- |
+| HierText, handwritten lines | 2,419 | 38.9% | 22.8% | 25.2% | 23.9% | 23.6% |
+| GNHK (test split) | 1,410 | 51.4% | 23.3% | 26.1% | 24.9% | 24.2% |
+| CREMMA Wikipedia | 1,888 | 55.1% | 39.3% | 40.6% | 40.3% | 28.5% |
+| RIMES 2011 (test; local) | 778 | 40.8% | 22.6% | 25.4% | 24.1% | 18.1% |
+| HAL PDFs, French | 3,270 | 0.55% | 1.03% | 0.61% | 0.58% | 0.51% |
+| HAL PDFs, English | 3,543 | 0.33% | 0.90% | 0.39% | 0.40% | 0.43% |
+| CORD receipts | 1,413 | 1.65% | 4.35% | 2.56% | 1.59% | 1.64% |
+| Old French prints | 6,260 | 2.42% | 3.84% | 2.45% | 2.60% | 2.40% |
+| SROIE receipts | 2,000 | 2.95% | 4.46% | 3.03% | 2.73% | 2.76% |
+
+- One model holds both: with 70% of print, handwriting keeps most of the first trial's gain and print stays within 0.1 point of v8 on the five sets (English HAL at the limit).
+- CORD's receipts are one shard among the real lines, drawn by size: without a share of their own (5%) they were barely seen, and CORD went from 1.65% to 2.56%.
+- Copiste d'un jour's 267 Québécois hands (6,163 lines) took CREMMA Wikipedia from 40.3% to 28.5% and RIMES from 24.1% to 18.1%, where 20,000 steps without them had given next to nothing on French: real hands are the lever. That run also halved the learning rate. CREMMA Wikipedia follows the same protocol as Copiste d'un jour (Wikipedia summaries copied by hand): RIMES is the safer number.
+- The model still knows the hands it saw: 8.4% on GNHK's training lines against 24.2% on its test.
 
 Detector v11, F1 at IoU 0.5 and end-to-end CER of the reference lines:
 
@@ -207,6 +226,6 @@ indecis-ocr train -train 'synth/*.lines,real/*.lines' -val val.lines -out model 
 
 Training reads shards: lines already cut, as the recognizer reads them. `tools/ocrsynth` renders synthetic lines (free fonts, French and English text, generated amounts, dates and references, damage of scans and faxes), `tools/ocrsynth/ocrpdf` cuts the lines of born-digital PDFs with their text layer as ground truth, and `indecis-ocr shard` turns a JSONL line set into a shard. The sources and their licenses are in [ocr-data.md](ocr-data.md).
 
-`-augment 0.7` distorts that share of the lines as hands vary, for handwriting (see above).
+`-augment 0.7` distorts that share of the lines as hands vary, for handwriting (see above); `-mix 'hw/*.lines=0.3@0.7'` distorts one set's lines and leaves print as it is.
 
 The gradients of a batch are summed over 16 fixed slices, in order: a run gives the same model whatever the number of cores.

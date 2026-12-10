@@ -71,6 +71,15 @@ Le modèle de langue v4 aide probablement plus sur le manuscrit que sur l'imprim
 - **Imprimé** : mesuré seulement sur les lignes imprimées des photos HierText qui portent du manuscrit (17,9 % avant, 16,2 % après). Le critère de 0,1 point sur HAL, CORD, SROIE et les vieux imprimés reste à vérifier, avec la part d'imprimé prévue (70 %).
 - Modèle de langue : plus fort que sur l'imprimé (`-lm-alpha 0.4 -lm-gate 1.01 -lm-beam 8`), un point et demi de mieux sur 400 lignes de validation de RIMES.
 
+**Étape 1, second essai : les proportions du plan** (modèles `hw-e`, `hw-f`, `hw-g`) :
+
+- Mélange : 70 % de l'imprimé de v8 (son synthétique, 22 à 25 % de ses lignes réelles) et 30 % de manuscrit, seul déformé (`-mix 'patterns=share@0.7'`). Validation mixte : HierText manuscrit et 2 000 lignes imprimées (CORD et HAL anglais, splits de développement).
+- `hw-e` (30 000 pas depuis v8) : le manuscrit garde l'essentiel du gain (GNHK 26,1 %, RIMES 25,4 %), l'imprimé revient à moins de 0,1 point de v8, sauf CORD (1,65 % à 2,56 %) : ses tickets, un shard parmi les lignes réelles, n'étaient presque plus tirés.
+- `hw-f` (20 000 pas de plus, CORD à 5 %) : CORD 1,59 %, SROIE 2,73 %. CREMMA Wikipedia ne bouge pas (40,3 %).
+- `hw-g` (15 000 pas de plus, 7 % de Copiste d'un jour, taux d'apprentissage divisé par deux) : CREMMA Wikipedia 28,5 %, RIMES 18,1 %, et les cinq jeux imprimés dans le critère (HAL anglais à la limite : 0,33 % à 0,43 %).
+- **Décision** : un seul modèle suffit à ce stade, pas de `rec-hw` séparé. Le levier reste le nombre de scripteurs réels : Lectaurep, POPP, Moonshines, Peraire, et les lignes beewii à annoter.
+- Réserve : CREMMA Wikipedia suit le même protocole que Copiste d'un jour (résumés Wikipédia recopiés). RIMES est le chiffre le plus sûr.
+
 ### Phase 3 : le détecteur et le pipeline
 
 - Le détecteur v12 continue v11 avec les pages HierText qui contiennent du manuscrit et les pages mixtes synthétiques. Il garde la dégradation photocopie.
