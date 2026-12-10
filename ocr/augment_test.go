@@ -89,6 +89,42 @@ func TestDistortLongLine(t *testing.T) {
 	}
 }
 
+// An uneven pace keeps the line's first and last columns, and the order
+// of all of them.
+func TestDistortPaceKeepsEnds(t *testing.T) {
+	rows := 96
+	for _, w := range []int{40, 300, 1500} {
+		// Each column holds its own number of rows of ink, growing: the
+		// columns read back tell which source column they came from.
+		ink := make([]float32, w*rows)
+		for x := range w {
+			for y := range 1 + x*(rows-1)/(w-1) {
+				ink[y*w+x] = 1
+			}
+		}
+		for _, phase := range []float64{0, math.Pi / 2, math.Pi, 3 * math.Pi / 2} {
+			for _, per := range []float64{5, 16} {
+				d := distortion{stretch: 1, tall: 1, period: 1, squeeze: 0.25, sqPer: per, sqPhase: phase}
+				out, nw := distort(ink, w, rows, d, new([]float32))
+				col := func(x int) (s float64) {
+					for y := range rows {
+						s += float64(out[y*nw+x])
+					}
+					return
+				}
+				if first, last := col(0), col(nw-1); math.Abs(first-1) > 0.01 || math.Abs(last-float64(rows)) > 0.01 {
+					t.Fatalf("width %d, period %v, phase %v: ends hold %v and %v rows of ink, want 1 and %d", w, per, phase, first, last, rows)
+				}
+				for x := 1; x < nw; x++ {
+					if col(x) < col(x-1)-1e-3 {
+						t.Fatalf("width %d, period %v, phase %v: column %d comes before column %d", w, per, phase, x, x-1)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestStroke(t *testing.T) {
 	w, rows := 60, 96
 	ink := testLine(w, rows)
