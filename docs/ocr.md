@@ -113,6 +113,7 @@ A second trial went on from v8 again with the plan's shares: 70% of v8's printed
 - CORD's receipts are one shard among the real lines, drawn by size: without a share of their own (5%) they were barely seen, and CORD went from 1.65% to 2.56%.
 - Copiste d'un jour's 267 Québécois hands (6,163 lines) took CREMMA Wikipedia from 40.3% to 28.5% and RIMES from 24.1% to 18.1%, where 20,000 steps without them had given next to nothing on French: real hands are the lever. That run also halved the learning rate. CREMMA Wikipedia follows the same protocol as Copiste d'un jour (Wikipedia summaries copied by hand): RIMES is the safer number.
 - The model still knows the hands it saw: 8.4% on GNHK's training lines against 24.2% on its test.
+- These models were trained before two fixes to the distortion (a long line's slope, the pace at a line's ends): a run today would not give them again exactly, and the difference was not measured.
 
 Detector v11, F1 at IoU 0.5 and end-to-end CER of the reference lines:
 
