@@ -6,14 +6,18 @@ stays on the machine that annotates it.
         [--det demo/models/det --model demo/models/rec --lm demo/models/lm.bin --dpi 200]
 
 PDF pages are rendered (pdftoppm, in grey) and images copied to
-OUT-DIR/pages/; `indecis-ocr page` reads them, neither straightened nor
-turned, so its boxes are those of the files. OUT-DIR/annotate.html then
+OUT-DIR/pages/, a photograph stored turned (EXIF orientation) written
+upright, as a browser shows it and as Go's decoders do not; `indecis-ocr
+page` reads them, neither straightened nor turned, so its boxes are those
+of the files. Two files of the same name get pages of different names. OUT-DIR/annotate.html then
 shows each page with its lines: correct each reading, mark it handwritten
 or printed (or leave it out), draw the lines the detector missed (drag on
 the page), then save lines.jsonl (ocr.Sample: image, box, text,
 meta.source "beewii", meta.kind "hw" or "print"): the browser downloads it,
 move it into OUT-DIR, against which its image paths are written. Edits
-are kept by the browser meanwhile. Measure with
+are kept by the browser meanwhile, and over later runs on OUT-DIR, which
+add the lines of pages not seen before; "Tout relire" drops the edits for
+the lines just read. Measure with
 
     indecis-ocr eval -model REC -lm LM -data OUT-DIR/lines.jsonl -by kind
 """
@@ -24,6 +28,9 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+
+from PIL import Image, ImageOps
 
 HTML = r"""<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><title>Annotation des lignes</title>
@@ -43,14 +50,25 @@ header { position: sticky; top: 0; background: #fafafa; padding: 8px 0; z-index:
 </style></head><body>
 <header><b>Annotation</b> — <span id="count"></span>
 <button id="save">Enregistrer lines.jsonl</button>
+<button id="reset">Tout relire</button>
 <span>Tirer sur une page ajoute une ligne. Les lignes « ignorer » ou sans texte ne sont pas écrites.</span></header>
 <div id="pages"></div>
 <script>
 const DATA = __DATA__;
 const KEY = "annotate:" + DATA.out;
+const fresh = lines => lines.map(l => ({...l, kind: ""}));
 let rows;
 try { rows = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
-if (!rows) rows = DATA.lines.map(l => ({...l, kind: ""}));
+if (rows) {
+  // Lines kept from an earlier run: only the pages it did not hold are new.
+  const seen = new Set(JSON.parse(localStorage.getItem(KEY + ":pages") || "null") || rows.map(r => r.image));
+  rows = rows.concat(fresh(DATA.lines.filter(l => !seen.has(l.image))));
+  for (const p of DATA.pages) seen.add(p);
+  try { localStorage.setItem(KEY + ":pages", JSON.stringify([...seen])); } catch (e) {}
+} else {
+  rows = fresh(DATA.lines);
+  try { localStorage.setItem(KEY + ":pages", JSON.stringify(DATA.pages)); } catch (e) {}
+}
 function store() { try { localStorage.setItem(KEY, JSON.stringify(rows)); } catch (e) {} count(); }
 function count() {
   const hw = rows.filter(r => r.kind === "hw" && r.text.trim()).length;
@@ -124,6 +142,12 @@ document.getElementById("save").onclick = () => {
   a.href = URL.createObjectURL(new Blob([out.join("\n") + "\n"], { type: "application/jsonl" }));
   a.download = "lines.jsonl"; a.click();
 };
+document.getElementById("reset").onclick = () => {
+  if (!confirm("Abandonner toutes les corrections et repartir des lignes lues ?")) return;
+  rows = fresh(DATA.lines);
+  try { localStorage.setItem(KEY + ":pages", JSON.stringify(DATA.pages)); } catch (e) {}
+  store(); render();
+};
 count(); render();
 </script></body></html>
 """
@@ -142,17 +166,33 @@ def main():
 
     pages_dir = os.path.join(a.out, "pages")
     os.makedirs(pages_dir, exist_ok=True)
-    pages = []
+    pages, stems = [], {}
     for f in a.files:
-        stem = os.path.splitext(os.path.basename(f))[0]
-        if f.lower().endswith(".pdf"):
-            before = set(os.listdir(pages_dir))
-            subprocess.run(["pdftoppm", "-r", str(a.dpi), "-gray", "-png", f, os.path.join(pages_dir, stem)], check=True)
-            pages += sorted(os.path.join(pages_dir, p) for p in set(os.listdir(pages_dir)) - before)
-        else:
-            dst = os.path.join(pages_dir, os.path.basename(f))
+        stem, ext = os.path.splitext(os.path.basename(f))
+        # A second file of the same name gets another: the same over runs
+        # given the same files in the same order.
+        n = stems[stem.lower()] = stems.get(stem.lower(), 0) + 1
+        if n > 1:
+            stem = f"{stem}~{n}"
+        if ext.lower() == ".pdf":
+            # Rendered apart: pdftoppm writes over the pages of an earlier
+            # run, which a listing of pages/ before and after would miss.
+            with tempfile.TemporaryDirectory(dir=a.out) as tmp:
+                subprocess.run(["pdftoppm", "-r", str(a.dpi), "-gray", "-png", f, os.path.join(tmp, "p")], check=True)
+                for p in sorted(os.listdir(tmp)):
+                    dst = os.path.join(pages_dir, stem + p[1:])
+                    shutil.move(os.path.join(tmp, p), dst)
+                    pages.append(dst)
+            continue
+        with Image.open(f) as im:
+            turned = im.getexif().get(0x0112, 1) != 1
+            if turned:
+                dst = os.path.join(pages_dir, stem + ".png")
+                ImageOps.exif_transpose(im).save(dst)
+        if not turned:
+            dst = os.path.join(pages_dir, stem + ext)
             shutil.copyfile(f, dst)
-            pages.append(dst)
+        pages.append(dst)
     if not pages:
         sys.exit("no pages")
 
