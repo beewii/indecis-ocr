@@ -248,6 +248,75 @@ func parseMixEntry(entry string) (patterns string, share, augment float64, err e
 	return patterns, share, augment, nil
 }
 
+// trainSource opens the training lines: the -train shards, the -mix sets
+// drawn at their shares, and the lines distorted as hands vary: all of
+// them with -augment, or those of the -mix entries that say so. It also
+// returns the shards' paths.
+func trainSource(train, mix string, augment float64, buffer int, seed int64) (ocr.LineSource, []string, error) {
+	glob := func(patterns string) ([]string, error) {
+		var paths []string
+		for _, g := range strings.Split(patterns, ",") {
+			files, err := filepath.Glob(expandHome(strings.TrimSpace(g)))
+			if err != nil {
+				return nil, err
+			}
+			paths = append(paths, files...)
+		}
+		sort.Strings(paths)
+		return paths, nil
+	}
+	if !(augment >= 0 && augment <= 1) {
+		return nil, nil, fmt.Errorf("-augment: %v is not a share", augment)
+	}
+	paths, err := glob(train)
+	if err != nil {
+		return nil, nil, err
+	}
+	var src ocr.LineSource
+	if src, err = ocr.NewShardSource(paths, buffer, seed); err != nil {
+		return nil, nil, err
+	}
+	if mix != "" {
+		sources := []ocr.LineSource{src}
+		weights := []float64{1}
+		for i, entry := range strings.Split(mix, ";") {
+			pat, w, aug, err := parseMixEntry(entry)
+			if err != nil {
+				return nil, nil, err
+			}
+			if aug > 0 && augment > 0 {
+				return nil, nil, fmt.Errorf("-mix: %q is distorted, and -augment would distort its lines again", entry)
+			}
+			ps, err := glob(pat)
+			if err != nil {
+				return nil, nil, err
+			}
+			rs, err := ocr.NewShardSource(ps, buffer, seed+int64(i)+1)
+			if err != nil {
+				return nil, nil, err
+			}
+			var ms ocr.LineSource = rs
+			if aug > 0 {
+				ms = ocr.NewAugmentSource(rs, aug, seed+200+int64(i)+1)
+			}
+			sources = append(sources, ms)
+			weights = append(weights, w)
+			weights[0] -= w
+			paths = append(paths, ps...)
+		}
+		if weights[0] <= 0 {
+			return nil, nil, fmt.Errorf("-mix: the shares leave nothing to -train")
+		}
+		if src, err = ocr.NewMixSource(sources, weights, seed+100); err != nil {
+			return nil, nil, err
+		}
+	}
+	if augment > 0 {
+		src = ocr.NewAugmentSource(src, augment, seed+200)
+	}
+	return src, paths, nil
+}
+
 func runOCRTrain(args []string) error {
 	fs := flag.NewFlagSet("ocr train", flag.ExitOnError)
 	train := fs.String("train", "", "training shards (comma-separated patterns)")
@@ -271,66 +340,9 @@ func runOCRTrain(args []string) error {
 	if err := required(fs, "train", "out"); err != nil {
 		return err
 	}
-	glob := func(patterns string) ([]string, error) {
-		var paths []string
-		for _, g := range strings.Split(patterns, ",") {
-			files, err := filepath.Glob(expandHome(strings.TrimSpace(g)))
-			if err != nil {
-				return nil, err
-			}
-			paths = append(paths, files...)
-		}
-		sort.Strings(paths)
-		return paths, nil
-	}
-	paths, err := glob(*train)
+	src, paths, err := trainSource(*train, *mix, *augment, *buffer, *seed)
 	if err != nil {
 		return err
-	}
-	var src ocr.LineSource
-	if src, err = ocr.NewShardSource(paths, *buffer, *seed); err != nil {
-		return err
-	}
-	if !(*augment >= 0 && *augment <= 1) {
-		return fmt.Errorf("-augment: %v is not a share", *augment)
-	}
-	if *mix != "" {
-		sources := []ocr.LineSource{src}
-		weights := []float64{1}
-		for i, entry := range strings.Split(*mix, ";") {
-			pat, w, aug, err := parseMixEntry(entry)
-			if err != nil {
-				return err
-			}
-			if aug > 0 && *augment > 0 {
-				return fmt.Errorf("-mix: %q is distorted, and -augment would distort its lines again", entry)
-			}
-			ps, err := glob(pat)
-			if err != nil {
-				return err
-			}
-			rs, err := ocr.NewShardSource(ps, *buffer, *seed+int64(i)+1)
-			if err != nil {
-				return err
-			}
-			var ms ocr.LineSource = rs
-			if aug > 0 {
-				ms = ocr.NewAugmentSource(rs, aug, *seed+200+int64(i)+1)
-			}
-			sources = append(sources, ms)
-			weights = append(weights, w)
-			weights[0] -= w
-			paths = append(paths, ps...)
-		}
-		if weights[0] <= 0 {
-			return fmt.Errorf("-mix: the shares leave nothing to -train")
-		}
-		if src, err = ocr.NewMixSource(sources, weights, *seed+100); err != nil {
-			return err
-		}
-	}
-	if *augment > 0 {
-		src = ocr.NewAugmentSource(src, *augment, *seed+200)
 	}
 
 	var m *linerec.Model
