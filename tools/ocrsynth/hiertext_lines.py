@@ -5,7 +5,7 @@ outlined as words, lines and paragraphs.
     python3 tools/ocrsynth/hiertext_lines.py [-hw] hiertext/validation.jsonl.gz hiertext/validation out-dir [max-degrees]
 
 Writes out-dir/lines.jsonl (ocr.Sample): the legible printed lines lying
-within 3° of level, with the box around their outline; and
+within max-degrees of level (3 by default, 5 at most), with the box around their outline; and
 out-dir/pages.jsonl (ocr.PageSample): the images whose lines all lie
 within 5° of level, none vertical, with the boxes of all their lines,
 legible or not (text all the same, which the detector must find). Image
@@ -13,9 +13,8 @@ paths point into the image directory.
 
 With -hw, the handwritten lines instead (source "hiertext-hw"), and the
 pages among those that hold one at least: the same lines, printed or
-handwritten, labeled the same way. max-degrees (3 by default, 5 at most)
-is how far from level the lines written to lines.jsonl may lie: 5 gives
-a fifth more handwritten lines to train on.
+handwritten, labeled the same way. A max-degrees of 5 gives a fifth more
+handwritten lines to train on.
 """
 
 import gzip
@@ -55,7 +54,11 @@ def main():
     hw = "-hw" in args
     if hw:
         args.remove("-hw")
-    max_deg = min(float(args.pop()), 5) if len(args) == 4 else 3
+    if len(args) not in (3, 4):
+        sys.exit(__doc__)
+    max_deg = float(args.pop()) if len(args) == 4 else 3
+    if not 0 < max_deg <= 5:
+        sys.exit("max-degrees: between 0 and 5")
     src, img_dir, out = args
     source = "hiertext-hw" if hw else "hiertext"
     os.makedirs(out, exist_ok=True)
