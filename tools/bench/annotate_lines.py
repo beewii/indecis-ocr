@@ -36,6 +36,7 @@ import hashlib
 import itertools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -194,13 +195,16 @@ def render(f, ext, pdf, dpi, tmp):
 def free(pages_dir, names, stem, tmp, made):
     """Whether the pages made can take the stem: no other file of pages_dir
     holds one of their names, unless it is the same page already, and no
-    entry of names does, were its file gone."""
+    entry of names does, were its file gone. A legacy entry does not list
+    its pages: it holds the names its stem can give ("doc.png", "doc-1.png").
+    """
     held = {p.lower(): p for p in os.listdir(pages_dir)}
     taken = {p.lower() for e in names.values() if isinstance(e, dict) for p in e.get("pages") or []}
+    legacy = [k for k, e in names.items() if not isinstance(e, dict)]
     for p in made:
         name = (stem + p[1:]).lower()
         if name not in held:
-            if name in taken:
+            if name in taken or any(re.fullmatch(re.escape(k) + r"(-\d+\.png|\.[^.]*|)", name) for k in legacy):
                 return False
         elif not filecmp.cmp(os.path.join(pages_dir, held[name]), os.path.join(tmp, p), shallow=False):
             return False
@@ -221,7 +225,8 @@ def main():
     pages_dir = os.path.join(a.out, "pages")
     os.makedirs(pages_dir, exist_ok=True)
     # Which content each page name stands for, over the runs: a legacy
-    # entry is the path alone, kept if its pages are still those on disk.
+    # entry is the path alone, kept if its pages are still those on disk
+    # (were they gone, nothing says what they showed: another name).
     names_path = os.path.join(pages_dir, "sources.json")
     names = json.load(open(names_path, encoding="utf-8")) if os.path.exists(names_path) else {}
     pages, done = [], set()
