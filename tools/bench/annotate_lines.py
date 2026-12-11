@@ -191,13 +191,18 @@ def render(f, ext, pdf, dpi, tmp):
     return os.listdir(tmp)
 
 
-def free(pages_dir, stem, tmp, made):
+def free(pages_dir, names, stem, tmp, made):
     """Whether the pages made can take the stem: no other file of pages_dir
-    holds one of their names, unless it is the same page already."""
+    holds one of their names, unless it is the same page already, and no
+    entry of names does, were its file gone."""
     held = {p.lower(): p for p in os.listdir(pages_dir)}
+    taken = {p.lower() for e in names.values() if isinstance(e, dict) for p in e.get("pages") or []}
     for p in made:
-        other = held.get((stem + p[1:]).lower())
-        if other and not filecmp.cmp(os.path.join(pages_dir, other), os.path.join(tmp, p), shallow=False):
+        name = (stem + p[1:]).lower()
+        if name not in held:
+            if name in taken:
+                return False
+        elif not filecmp.cmp(os.path.join(pages_dir, held[name]), os.path.join(tmp, p), shallow=False):
             return False
     return True
 
@@ -216,7 +221,7 @@ def main():
     pages_dir = os.path.join(a.out, "pages")
     os.makedirs(pages_dir, exist_ok=True)
     # Which content each page name stands for, over the runs: a legacy
-    # entry is the path alone, taken to be unchanged.
+    # entry is the path alone, kept if its pages are still those on disk.
     names_path = os.path.join(pages_dir, "sources.json")
     names = json.load(open(names_path, encoding="utf-8")) if os.path.exists(names_path) else {}
     pages, done = [], set()
@@ -235,12 +240,10 @@ def main():
                 stem = base if n == 1 else f"{base}~{n}"
                 key = stem.lower()
                 had = names.get(key)
-                if had is None:
+                if had is None or had == want["path"]:
                     made = made or render(f, ext, pdf, a.dpi, tmp)
-                    if free(pages_dir, stem, tmp, made):
+                    if free(pages_dir, names, stem, tmp, made):
                         break
-                elif had == want["path"]:
-                    break
                 elif isinstance(had, dict) and had.get("sha256") == want["sha256"] and had.get("dpi") == want.get("dpi"):
                     if had.get("pages") and all(os.path.exists(os.path.join(pages_dir, p)) for p in had["pages"]):
                         kept = had["pages"]
