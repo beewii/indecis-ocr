@@ -28,29 +28,29 @@ line.Confidence // the lowest probability among the line's steps
 
 Character error rate (CER) on lines cut the same way for both engines, against Indra's recognizer (v1.1.0) read by the same Go code. References and readings are normalized alike (`ocr.NormalizeText`: accents precomposed, "¬" read as a hyphen) and compared with dot leaders ("......") cut to "..." (`ocr.CompareForm`): no reader counts them right.
 
-| Set | Lines | indecis v8 + language model | Indra |
+| Set | Lines | indecis v9 + language model | Indra |
 | --- | --- | --- | --- |
-| HAL born-digital PDFs, French (documents not trained on) | 3,270 | **0.55%** | 0.60% |
-| HAL born-digital PDFs, English | 3,543 | **0.33%** | 0.38% |
-| CORD receipts, photographed (validation split) | 1,413 | **1.65%** | 5.86% |
-| Old French prints, scanned (HTR-United: Argus des brevets 1910, Exposition universelle 1878, NuBIS) | 6,260 | **2.42%** | 3.95% |
-| HierText, photographed text (validation split) | 3,000 | **9.17%** | 11.95% |
-| SROIE receipts, scanned (in capitals) | 2,000 | **2.95%** | 3.04% |
+| HAL born-digital PDFs, French (documents not trained on) | 3,270 | **0.57%** | 0.60% |
+| HAL born-digital PDFs, English | 3,543 | 0.39% | **0.38%** |
+| CORD receipts, photographed (validation split) | 1,413 | **1.59%** | 5.86% |
+| Old French prints, scanned (HTR-United: Argus des brevets 1910, Exposition universelle 1878, NuBIS) | 6,260 | **2.44%** | 3.95% |
+| HierText, photographed text (validation split) | 3,000 | **8.43%** | 11.95% |
+| SROIE receipts, scanned (in capitals) | 2,000 | **2.66%** | 3.04% |
 
 Both read the reference boxes once. `indecis-ocr page` reads again, from boxes a little shifted, grown and shrunk, the lines read less surely (`-retry 0.5`, `ocr.WithRetry`): on these sets, it brings French PDFs from 0.58% to 0.38% with recognizer v7 (Indra, read the same way, from 0.60% to 0.46%).
 
-v8 and v7 learned from CORD's training receipts, FONDUE's old printed catalogs and HierText's training photographs (other documents than those measured, but of the same kinds): its CORD, old-print and HierText numbers favour it.
+v9 is the recognizer of release v0.3.0; the page readings, detector runs and Omni Parse Bench scores further down were made with v8. v9, v8 and v7 learned from CORD's training receipts, FONDUE's old printed catalogs and HierText's training photographs (other documents than those measured, but of the same kinds): its CORD, old-print and HierText numbers favour it.
 
 How the recognizer got there (CER, greedy decoding but from v4 on, which use the language model; v6 and v7 its version 3, in more languages):
 
-| Set | v1 | v2 | v3 | v4 | v5 | v6 | v7 | v8 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| HAL PDFs, French | 1.01% | 0.91% | 0.75% | 0.62% | 0.58% | 0.56% | 0.58% | 0.55% |
-| HAL PDFs, English | 0.55% | 0.51% | 0.36% | 0.32% | 0.32% | 0.33% | 0.34% | 0.33% |
-| CORD receipts | | 14.79% | 4.43% | 2.63% | 2.21% | 2.36% | 1.77% | 1.65% |
-| Old French prints | | | | | 2.37% | 2.34% | 2.58% | 2.42% |
-| HierText photographs | | | | | 14.05% | 13.70% | 9.67% | 9.17% |
-| SROIE receipts | 7.11% | 6.50% | 4.44% | 3.94% | 3.44% | 3.49% | 3.04% | 2.95% |
+| Set | v1 | v2 | v3 | v4 | v5 | v6 | v7 | v8 | v9 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| HAL PDFs, French | 1.01% | 0.91% | 0.75% | 0.62% | 0.58% | 0.56% | 0.58% | 0.55% | 0.57% |
+| HAL PDFs, English | 0.55% | 0.51% | 0.36% | 0.32% | 0.32% | 0.33% | 0.34% | 0.33% | 0.39% |
+| CORD receipts | | 14.79% | 4.43% | 2.63% | 2.21% | 2.36% | 1.77% | 1.65% | 1.59% |
+| Old French prints | | | | | 2.37% | 2.34% | 2.58% | 2.42% | 2.44% |
+| HierText photographs | | | | | 14.05% | 13.70% | 9.67% | 9.17% | 8.43% |
+| SROIE receipts | 7.11% | 6.50% | 4.44% | 3.94% | 3.44% | 3.49% | 3.04% | 2.95% | 2.66% |
 
 - v1: Indra's architecture with a layer norm (1.06 M parameters), 20,000 steps of 64 lines (1 M synthetic lines, 25,000 lines of HAL PDFs), 80 minutes on the 14 cores of a Core Ultra 7 265U.
 - v2: 15,000 more steps with 600,000 new synthetic lines (receipts, typographic quotes, wide spaces, dot-matrix print).
@@ -60,12 +60,13 @@ How the recognizer got there (CER, greedy decoding but from v4 on, which use the
 - v6: 20,000 more steps, the vocabulary extended to 680 characters (the Latin letters of 33 more languages, Vietnamese included, the Cyrillic and Greek alphabets, circled numbers, logic signs), 300,000 synthetic lines of Wikipedia in 39 more languages, 150,000 in 27 script and handwriting-style typefaces.
 - v7: 10,000 more steps with 188,000 photographed lines of HierText.
 - v8: 20,000 more steps, with 200,000 synthetic lines damaged as photocopies are (ink faded and broken by blotches, stains of the paper, specks; `ocrsynth -copy`).
+- v9: 50,000 more steps on 70% of v8's printed lines and 30% of handwritten lines, these alone distorted as hands vary (see Handwriting below).
 
 int8 changes no rate by more than 0.02 point. Reading a line 800 pixels wide on one core (P-core), greedy decoding: 6.8 ms in float32, **4.6 ms in int8**; Indra's recognizer (1,698 symbols) takes 8.2 ms in float32 and 5.4 ms in int8 in Go, 5.4 ms in onnxruntime (float32, one thread).
 
 ### Handwriting
 
-indecis does not read handwriting yet ([ocr-hw.md](ocr-hw.md)). Where it stands, with recognizer v8 on the reference boxes (sets in [ocr-data.md](ocr-data.md)):
+indecis reads handwriting poorly yet ([ocr-hw.md](ocr-hw.md)): v9, further down, is a first step. Where v8 stood on the reference boxes (sets in [ocr-data.md](ocr-data.md)):
 
 | Set | Lines | v8, greedy | v8 + language model |
 | --- | --- | --- | --- |
@@ -113,7 +114,23 @@ A second trial went on from v8 again with the plan's shares: 70% of v8's printed
 - CORD's receipts are one shard among the real lines, drawn by size: without a share of their own (5%) they were barely seen, and CORD went from 1.65% to 2.56%.
 - Copiste d'un jour's 267 Québécois hands (6,163 lines) took CREMMA Wikipedia from 40.3% to 28.5% and RIMES from 24.1% to 18.1%, where 20,000 steps without them had given next to nothing on French: real hands are the lever. That run also halved the learning rate. CREMMA Wikipedia follows the same protocol as Copiste d'un jour (Wikipedia summaries copied by hand): RIMES is the safer number.
 - The model still knows the hands it saw: 8.4% on GNHK's training lines against 24.2% on its test.
-- These models were trained before two fixes to the distortion (a long line's slope, the pace at a line's ends): a run today would not give them again exactly, and the difference was not measured.
+- These models were trained before two fixes to the distortion (a long line's slope, the pace at a line's ends).
+
+Recognizer v9 (release v0.3.0) is that last mix again, in one run of 50,000 steps from v8 with the fixed distortion (learning rate 0.001, seed 3, the checkpoint of step 47,500). CER with the language model:
+
+| Set | Lines | v8 | third run of the second trial | v9 |
+| --- | --- | --- | --- | --- |
+| HierText, handwritten lines | 2,419 | 38.9% | 23.6% | 24.2% |
+| GNHK (test split) | 1,410 | 51.4% | 24.2% | 24.4% |
+| CREMMA Wikipedia | 1,888 | 55.1% | 28.5% | 26.2% |
+| RIMES 2011 (test; local) | 778 | 40.8% | 18.1% | 17.9% |
+| HAL PDFs, French | 3,270 | 0.55% | 0.51% | 0.57% |
+| HAL PDFs, English | 3,543 | 0.33% | 0.43% | 0.39% |
+| CORD receipts | 1,413 | 1.65% | 1.64% | 1.59% |
+| Old French prints | 6,260 | 2.42% | 2.40% | 2.44% |
+| SROIE receipts | 2,000 | 2.95% | 2.76% | 2.66% |
+
+Print stays within 0.1 point of v8 on the five sets (English HAL the furthest, 0.06 point), and HierText's printed lines go from 9.17% to 8.43%. On handwriting it stands where the three chained runs did, a little better on French. It knows the hands it saw: 10.3% on GNHK's training lines against 24.4% on its test, 7.2% on Copiste d'un jour's. One character in four to six is still wrong, and the detector (v11) has not learned handwriting.
 
 Detector v11, F1 at IoU 0.5 and end-to-end CER of the reference lines:
 
