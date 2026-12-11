@@ -18,7 +18,8 @@ type AugmentSource struct {
 }
 
 // NewAugmentSource distorts a share of src's lines (0 to 1), the others
-// pass as they are.
+// pass as they are: none below 0 or for a share that is not a number, all
+// above 1.
 func NewAugmentSource(src LineSource, share float64, seed int64) *AugmentSource {
 	return &AugmentSource{src: src, share: share, rng: rand.New(rand.NewSource(seed))}
 }
@@ -26,7 +27,7 @@ func NewAugmentSource(src LineSource, share float64, seed int64) *AugmentSource 
 // Next returns the next line of the source, distorted or not.
 func (a *AugmentSource) Next() (ShardLine, error) {
 	l, err := a.src.Next()
-	if err != nil || l.W <= 0 || l.Rows <= 0 || len(l.Ink) != l.W*l.Rows || a.rng.Float64() >= a.share {
+	if err != nil || l.W <= 0 || l.Rows <= 0 || len(l.Ink) != l.W*l.Rows || !(a.rng.Float64() < a.share) {
 		return l, err
 	}
 	l.Ink, l.W = distort(l.Ink, l.W, l.Rows, drawDistortion(a.rng), &a.tmp)
