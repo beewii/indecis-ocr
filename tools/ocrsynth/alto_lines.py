@@ -6,8 +6,9 @@ exports), each page's image found next to its XML.
 A TextLine's box (HPOS, VPOS, WIDTH, HEIGHT), shifted with all the page's
 by the offset that puts the most ink inside them (some sets' coordinates
 are off their image), is tightened to its ink, as the other converters do;
-its text is its Strings joined by spaces (a line without text keeps its
-box on its page but gives no line sample):
+its text is its Strings joined by spaces (a line without text is left
+out; one that -cremma leaves out keeps its box on its page but gives no
+line sample):
 out-dir/lines.jsonl (ocr.Sample), out-dir/pages.jsonl (ocr.PageSample).
 Image paths are absolute.
 
