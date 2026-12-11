@@ -9,8 +9,12 @@ PDF pages are rendered (pdftoppm, in grey) and images copied to
 OUT-DIR/pages/, a photograph stored turned (EXIF orientation) written
 upright, as a browser shows it and as Go's decoders do not; `indecis-ocr
 page` reads them, neither straightened nor turned, so its boxes are those
-of the files. Two files of the same name get pages of different names,
-in one run or over several (OUT-DIR/pages/sources.json keeps which). OUT-DIR/annotate.html then
+of the files. A page name stands for one content, over the runs
+(OUT-DIR/pages/sources.json keeps which): another file of the same name,
+the same file once changed, a PDF rendered at another --dpi or an image
+named as a PDF's page get pages of other names ("scan~2"), so the lines
+corrected on a page stay on the image they were read from; a file given
+twice is read once. OUT-DIR/annotate.html then
 shows each page with its lines: correct each reading, mark it handwritten
 or printed (or leave it out), draw the lines the detector missed (drag on
 the page), then save lines.jsonl (ocr.Sample: image, box, text,
@@ -27,6 +31,9 @@ with
 """
 
 import argparse
+import filecmp
+import hashlib
+import itertools
 import json
 import os
 import shutil
@@ -161,6 +168,40 @@ store(); render();
 """
 
 
+def digest(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def render(f, ext, pdf, dpi, tmp):
+    """Writes the pages of f in tmp, named "p" and what follows the stem in
+    their final names, and returns these names in order."""
+    if pdf:
+        subprocess.run(["pdftoppm", "-r", str(dpi), "-gray", "-png", f, os.path.join(tmp, "p")], check=True)
+        return sorted(os.listdir(tmp))
+    with Image.open(f) as im:
+        turned = im.getexif().get(0x0112, 1) != 1
+        if turned:
+            ImageOps.exif_transpose(im).save(os.path.join(tmp, "p.png"))
+    if not turned:
+        shutil.copyfile(f, os.path.join(tmp, "p" + ext))
+    return os.listdir(tmp)
+
+
+def free(pages_dir, stem, tmp, made):
+    """Whether the pages made can take the stem: no other file of pages_dir
+    holds one of their names, unless it is the same page already."""
+    held = {p.lower(): p for p in os.listdir(pages_dir)}
+    for p in made:
+        other = held.get((stem + p[1:]).lower())
+        if other and not filecmp.cmp(os.path.join(pages_dir, other), os.path.join(tmp, p), shallow=False):
+            return False
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
@@ -174,38 +215,48 @@ def main():
 
     pages_dir = os.path.join(a.out, "pages")
     os.makedirs(pages_dir, exist_ok=True)
-    # Which file each page name stands for, over the runs: another file of
-    # the same name gets another page name, and keeps it.
+    # Which content each page name stands for, over the runs: a legacy
+    # entry is the path alone, taken to be unchanged.
     names_path = os.path.join(pages_dir, "sources.json")
     names = json.load(open(names_path, encoding="utf-8")) if os.path.exists(names_path) else {}
-    pages = []
+    pages, done = [], set()
     for f in a.files:
         base, ext = os.path.splitext(os.path.basename(f))
-        src, stem, n = os.path.abspath(f), base, 1
-        while names.setdefault(stem.lower(), src) != src:
-            n += 1
-            stem = f"{base}~{n}"
-        if ext.lower() == ".pdf":
-            # Rendered apart: pdftoppm writes over the pages of an earlier
-            # run, which a listing of pages/ before and after would miss.
-            with tempfile.TemporaryDirectory(dir=a.out) as tmp:
-                subprocess.run(["pdftoppm", "-r", str(a.dpi), "-gray", "-png", f, os.path.join(tmp, "p")], check=True)
-                for p in sorted(os.listdir(tmp)):
-                    dst = os.path.join(pages_dir, stem + p[1:])
-                    shutil.move(os.path.join(tmp, p), dst)
-                    pages.append(dst)
-            continue
-        with Image.open(f) as im:
-            turned = im.getexif().get(0x0112, 1) != 1
-            if turned:
-                dst = os.path.join(pages_dir, stem + ".png")
-                ImageOps.exif_transpose(im).save(dst)
-        if not turned:
-            dst = os.path.join(pages_dir, stem + ext)
-            shutil.copyfile(f, dst)
-        pages.append(dst)
-    with open(names_path, "w", encoding="utf-8") as nf:
-        json.dump(names, nf, ensure_ascii=False, indent=1)
+        pdf = ext.lower() == ".pdf"
+        want = {"path": os.path.abspath(f), "sha256": digest(f)}
+        if pdf:
+            want["dpi"] = a.dpi
+        # Rendered apart, and named once written: pdftoppm would write over
+        # the pages of an earlier run, and a page's name depends on those
+        # the other files already hold.
+        with tempfile.TemporaryDirectory(dir=a.out) as tmp:
+            made = kept = None
+            for n in itertools.count(1):
+                stem = base if n == 1 else f"{base}~{n}"
+                key = stem.lower()
+                had = names.get(key)
+                if had is None:
+                    made = made or render(f, ext, pdf, a.dpi, tmp)
+                    if free(pages_dir, stem, tmp, made):
+                        break
+                elif had == want["path"]:
+                    break
+                elif isinstance(had, dict) and had.get("sha256") == want["sha256"] and had.get("dpi") == want.get("dpi"):
+                    if had.get("pages") and all(os.path.exists(os.path.join(pages_dir, p)) for p in had["pages"]):
+                        kept = had["pages"]
+                    break
+            if key in done:
+                continue
+            done.add(key)
+            if kept is None:
+                kept = []
+                for p in made or render(f, ext, pdf, a.dpi, tmp):
+                    shutil.move(os.path.join(tmp, p), os.path.join(pages_dir, stem + p[1:]))
+                    kept.append(stem + p[1:])
+        names[key] = {**want, "pages": kept}
+        with open(names_path, "w", encoding="utf-8") as nf:
+            json.dump(names, nf, ensure_ascii=False, indent=1)
+        pages += [os.path.join(pages_dir, p) for p in kept]
     if not pages:
         sys.exit("no pages")
 

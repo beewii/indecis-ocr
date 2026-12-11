@@ -44,7 +44,7 @@ HAL adds a cover page to every document: `ocrpdf` starts at page 2. Documents wh
 
 ### Handwriting
 
-To measure how far the recognizer and the detector are from handwriting ([ocr-hw.md](ocr-hw.md)). These sets are kept for evaluation: none of them may train a model.
+To measure how far the recognizer and the detector are from handwriting ([ocr-hw.md](ocr-hw.md)). The sets and splits listed here are kept for evaluation: none of them may train a model. The train splits of HierText and GNHK are other pages, listed under [Training](#training).
 
 | Set | Lines | License | Notes |
 | --- | --- | --- | --- |
