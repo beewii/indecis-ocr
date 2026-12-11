@@ -63,6 +63,68 @@ How the recognizer got there (CER, greedy decoding but from v4 on, which use the
 
 int8 changes no rate by more than 0.02 point. Reading a line 800 pixels wide on one core (P-core), greedy decoding: 6.8 ms in float32, **4.6 ms in int8**; Indra's recognizer (1,698 symbols) takes 8.2 ms in float32 and 5.4 ms in int8 in Go, 5.4 ms in onnxruntime (float32, one thread).
 
+### Handwriting
+
+indecis does not read handwriting yet ([ocr-hw.md](ocr-hw.md)). Where it stands, with recognizer v8 on the reference boxes (sets in [ocr-data.md](ocr-data.md)):
+
+| Set | Lines | v8, greedy | v8 + language model |
+| --- | --- | --- | --- |
+| HierText, handwritten lines (validation split) | 2,419 | 40.40% | 38.88% |
+| GNHK, photographed English notes (test split) | 1,410 | 54.90% | 51.39% |
+| CREMMA Wikipedia, contemporary French | 1,888 | 58.36% | 55.08% |
+| CREMMA, 20th-century manuscripts | 154 | 72.19% | 69.15% |
+| RIMES 2011, French letters (test; local) | 778 | 45.18% | 40.76% |
+| IAM, English (RWTH test split; local) | 2,915 | 45.51% | 41.50% |
+
+Against 0.3% to 9% on print. What v8 reads of cursive comes from the 27 script typefaces of v6: "Sone Hanasiku sorg a sle tblie comme Whene à bonertoire" for "Kono Hanasiku Koro a été utilisé comme thème d'ouverture". HierText's handwritten lines are mostly short (prices, numbers, capitals), which it reads best. The language model takes 1.5 to 4.5 points off.
+
+A first trial went on from v8 ([ocr-hw.md](ocr-hw.md), phase 2, step 1), on the handwritten lines under free licenses: HierText's (15,133 lines within 5° of level), GNHK's training notes (3,167), OpenHand-Synth's synthetic hands, with a fifth of printed lines. CER with the language model:
+
+| Set | Lines | v8 | 10,000 steps | with distorted lines | 30,000 more steps |
+| --- | --- | --- | --- | --- | --- |
+| HierText, handwritten lines (validation split; the checkpoints are chosen on it) | 2,419 | 38.9% | 28.4% | 25.7% | 22.8% |
+| GNHK, photographed English notes (test split) | 1,410 | 51.4% | 31.4% | 26.6% | 23.3% |
+| CREMMA Wikipedia, contemporary French | 1,888 | 55.1% | 45.9% | 41.9% | 39.3% |
+| RIMES 2011, French letters (test; local) | 778 | 40.8% | 27.6% | 25.4% | 22.6% |
+| Printed lines of HierText's photographs that hold handwriting | 3,396 | 17.9% | | 17.9% | 16.2% |
+
+- Synthetic hands add little by their number: 21,530 lines of OpenHand-Synth or all 100,329, a point at most.
+- The recognizer learns the few hands it sees by heart: without distortion, 13% of errors on GNHK's training lines against 31% on its test. `-augment` (`ocr.NewAugmentSource`) draws a share of the lines again as another hand would write them: slanted, wider or narrower, taller, up or down a slope, on a wavy baseline, at an uneven pace, with a broader or a finer stroke. It gave 2 to 5 points, and training went on improving where it had stopped. On GNHK the gain is mixed with a fix: the run without distortion trained on the photographs turned by their EXIF orientation as stored, their lines cut sideways.
+- 30,000 more steps gave 3 points, and the last model knows GNHK's training lines by heart again (4.8%): more real hands is the lever, more than steps or synthetic lines.
+- French follows with no real French line in training, on RIMES's neat letters; far less on CREMMA Wikipedia's 168 hands.
+- The language model weighs more than on print (RIMES 26.8% to 22.6%); set for handwriting (`-lm-alpha 0.4 -lm-gate 1.01 -lm-beam 8`), a point and a half more on 400 of RIMES's validation lines.
+- That trial forgot print: HAL French 0.55% to 1.03%, CORD 1.65% to 4.35%, SROIE 2.95% to 4.46%, where the plan allows 0.1 point.
+
+A second trial went on from v8 again with the plan's shares: 70% of v8's printed lines (its synthetic sets, 22% to 25% of its real lines), 30% of handwritten lines, these alone distorted (`-mix 'patterns=share@0.7'`). The checkpoints are chosen on HierText's handwritten lines with 2,000 printed ones (CORD and English HAL, development splits). CER with the language model:
+
+| Set | Lines | v8 | first trial | 30,000 steps | 20,000 more, CORD at 5% | 15,000 more, Copiste d'un jour at 7% |
+| --- | --- | --- | --- | --- | --- | --- |
+| HierText, handwritten lines | 2,419 | 38.9% | 22.8% | 25.2% | 23.9% | 23.6% |
+| GNHK (test split) | 1,410 | 51.4% | 23.3% | 26.1% | 24.9% | 24.2% |
+| CREMMA Wikipedia | 1,888 | 55.1% | 39.3% | 40.6% | 40.3% | 28.5% |
+| RIMES 2011 (test; local) | 778 | 40.8% | 22.6% | 25.4% | 24.1% | 18.1% |
+| HAL PDFs, French | 3,270 | 0.55% | 1.03% | 0.61% | 0.58% | 0.51% |
+| HAL PDFs, English | 3,543 | 0.33% | 0.90% | 0.39% | 0.40% | 0.43% |
+| CORD receipts | 1,413 | 1.65% | 4.35% | 2.56% | 1.59% | 1.64% |
+| Old French prints | 6,260 | 2.42% | 3.84% | 2.45% | 2.60% | 2.40% |
+| SROIE receipts | 2,000 | 2.95% | 4.46% | 3.03% | 2.73% | 2.76% |
+
+- One model holds both: with 70% of print, handwriting keeps most of the first trial's gain and print stays within 0.1 point of v8 on the five sets (English HAL at the limit).
+- CORD's receipts are one shard among the real lines, drawn by size: without a share of their own (5%) they were barely seen, and CORD went from 1.65% to 2.56%.
+- Copiste d'un jour's 267 Québécois hands (6,163 lines) took CREMMA Wikipedia from 40.3% to 28.5% and RIMES from 24.1% to 18.1%, where 20,000 steps without them had given next to nothing on French: real hands are the lever. That run also halved the learning rate. CREMMA Wikipedia follows the same protocol as Copiste d'un jour (Wikipedia summaries copied by hand): RIMES is the safer number.
+- The model still knows the hands it saw: 8.4% on GNHK's training lines against 24.2% on its test.
+- These models were trained before two fixes to the distortion (a long line's slope, the pace at a line's ends): a run today would not give them again exactly, and the difference was not measured.
+
+Detector v11, F1 at IoU 0.5 and end-to-end CER of the reference lines:
+
+| Pages | Pages | Lines | P | R | F1 | End to end |
+| --- | --- | --- | --- | --- | --- | --- |
+| GNHK test, lines within 5° of level | 81 | 831 | 0.311 | 0.661 | 0.422 | 69.95% |
+| HierText validation, holding handwriting | 12 | 385 | 0.197 | 0.532 | 0.288 | 67.46% |
+| HierText validation, all level pages (for reference) | 226 | 8,123 | 0.441 | 0.684 | 0.537 | 26.63% |
+
+It finds twice as many boxes as there are lines, and most of those that match no line lie inside one (693 of 762 on GNHK's pages, read by `indecis-ocr page`): handwritten lines come out cut at their irregular gaps. A third of GNHK's photographs carry an EXIF orientation, which indecis does not apply (GNHK's outlines are drawn on the turned image, `gnhk_lines.py` writes it upright): a phone photograph reaches indecis as stored, sideways if the phone was held so, and `ocr.Orient` must find its way up by reading it.
+
 ### Pages
 
 The detector follows Indra's `det.onnx` (same 90,568 parameters): a stride-2 stem, four stages of MobileNet blocks, an FPN merged at stride 4, and three maps at stride 2, the line cores and, from each core pixel, the distances to the line's top and bottom. Pages are read with their longer side at 1,024 pixels, again larger when the lines come out small. `indecis-ocr page` first straightens a slanted page (`ocr.Deskew`, up to 8°: the angle at which the ink is most concentrated on rows, unless each half of the page is level on its own, as two columns set at different heights are); a line tilted by its height over its length would otherwise be cut by its box. On Omni Parse Bench's pages turned by 2°, it took the share of text tests passed from 33% to 56%. Lines come in reading order, by recursive XY-cut (columns before rows when a gutter is wider than the gaps between blocks, or, narrower, between two columns of text; short cells facing each other row by row, as a receipt's labels and amounts, read row by row), and `Paragraphs` groups them.
@@ -166,5 +228,7 @@ indecis-ocr train -train 'synth/*.lines,real/*.lines' -val val.lines -out model 
 ```
 
 Training reads shards: lines already cut, as the recognizer reads them. `tools/ocrsynth` renders synthetic lines (free fonts, French and English text, generated amounts, dates and references, damage of scans and faxes), `tools/ocrsynth/ocrpdf` cuts the lines of born-digital PDFs with their text layer as ground truth, and `indecis-ocr shard` turns a JSONL line set into a shard. The sources and their licenses are in [ocr-data.md](ocr-data.md).
+
+`-augment 0.7` distorts that share of the lines as hands vary, for handwriting (see above); `-mix 'hw/*.lines=0.3@0.7'` distorts one set's lines and leaves print as it is.
 
 The gradients of a batch are summed over 16 fixed slices, in order: a run gives the same model whatever the number of cores.
