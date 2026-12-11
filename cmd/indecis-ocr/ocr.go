@@ -335,7 +335,7 @@ func runOCRTrain(args []string) error {
 	buffer := fs.Int("buffer", 20000, "shuffle buffer, in lines")
 	evalEvery := fs.Int("eval-every", 1000, "validation every n steps")
 	seed := fs.Int64("seed", 1, "random seed")
-	augment := fs.Float64("augment", 0, "share of the lines distorted as hands vary (slant, width, slope, wavy baseline, stroke weight): for handwriting (all sets; for some only, see -mix, and not both)")
+	augment := fs.Float64("augment", 0, "share of the lines distorted as hands vary (slant, width, slope, wavy baseline, stroke weight): for handwriting (all sets, those of -mix too; for some only, see -mix, and not both)")
 	fs.Parse(args)
 	if err := required(fs, "train", "out"); err != nil {
 		return err
