@@ -79,6 +79,7 @@ Le modèle de langue v4 aide probablement plus sur le manuscrit que sur l'imprim
 - `hw-g` (15 000 pas de plus, 7 % de Copiste d'un jour, taux d'apprentissage divisé par deux) : CREMMA Wikipedia 28,5 %, RIMES 18,1 %, et les cinq jeux imprimés dans le critère (HAL anglais à la limite : 0,33 % à 0,43 %).
 - **Décision** : un seul modèle suffit à ce stade, pas de `rec-hw` séparé. Le levier reste le nombre de scripteurs réels : Lectaurep, POPP, Moonshines, Peraire, et les lignes beewii à annoter.
 - Réserve : CREMMA Wikipedia suit le même protocole que Copiste d'un jour (résumés Wikipédia recopiés). RIMES est le chiffre le plus sûr.
+- **Recognizer v9** (modèle `hw-h`, release v0.3.0) : le mélange de `hw-g` en une seule passe de 50 000 pas depuis v8, avec la déformation corrigée. GNHK 24,4 %, RIMES 17,9 %, CREMMA Wikipedia 26,2 %, HierText manuscrit 24,2 % ; imprimé à moins de 0,1 point de v8 sur les cinq jeux (HAL anglais 0,33 % à 0,39 %). C'est le reconnaisseur publié.
 
 ### Phase 3 : le détecteur et le pipeline
 

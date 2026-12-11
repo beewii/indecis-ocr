@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MODEL_RELEASE: v0.1.0
+  MODEL_RELEASE: v0.3.0
 
 jobs:
   build:
