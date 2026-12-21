@@ -62,7 +62,15 @@ How the recognizer got there (CER, greedy decoding but from v4 on, which use the
 - v8: 20,000 more steps, with 200,000 synthetic lines damaged as photocopies are (ink faded and broken by blotches, stains of the paper, specks; `ocrsynth -copy`).
 - v9: 50,000 more steps on 70% of v8's printed lines and 30% of handwritten lines, these alone distorted as hands vary (see Handwriting below).
 
-int8 changes no rate by more than 0.02 point. Reading a line 800 pixels wide on one core (P-core), greedy decoding: 6.8 ms in float32, **4.6 ms in int8**; Indra's recognizer (1,698 symbols) takes 8.2 ms in float32 and 5.4 ms in int8 in Go, 5.4 ms in onnxruntime (float32, one thread).
+int8 changes no rate by more than 0.02 point. It runs on any processor with AVX2: the AVX-VNNI kernel where the processor has it, an AVX2 kernel otherwise (AMD Zen 2 servers, for instance). With recognizer v8 and indecis v0.16.0, both kernels give the same rates, the AVX2 one forced with `INDECIS_INT8=avx2` on a processor that has AVX-VNNI:
+
+| CER | float32 | int8, AVX-VNNI | int8, AVX2 |
+|---|---|---|---|
+| French PDFs (3,270 lines) | 0.53% | 0.54% | 0.54% |
+| English PDFs (3,543 lines) | 0.31% | 0.31% | 0.31% |
+| CORD receipts (1,413 lines) | 2.23% | 2.22% | 2.22% |
+
+The speed of the AVX2 kernel on such a server is not measured here. Reading a line 800 pixels wide on one core (P-core), greedy decoding: 6.8 ms in float32, **4.6 ms in int8**; Indra's recognizer (1,698 symbols) takes 8.2 ms in float32 and 5.4 ms in int8 in Go, 5.4 ms in onnxruntime (float32, one thread).
 
 ### Handwriting
 

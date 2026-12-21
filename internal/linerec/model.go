@@ -118,8 +118,8 @@ func (m *Model) Prepare() {
 }
 
 // PrepareInt8 is Prepare with the pointwise convolutions and the head in
-// int8 (activations quantized row by row, AVX-VNNI), when the processor has
-// the int8 kernel; Prepare otherwise.
+// int8 (activations quantized row by row), when the processor has an int8
+// kernel (AVX2, AVX-VNNI or AVX-512 VNNI); Prepare otherwise.
 func (m *Model) PrepareInt8() {
 	m.Prepare()
 	if !linalg.Int8Fast() {
