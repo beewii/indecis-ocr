@@ -58,7 +58,8 @@ type options struct {
 }
 
 // WithInt8 computes the pointwise convolutions and the head in int8 when
-// the processor has the int8 kernel (AVX-VNNI).
+// the processor has an int8 kernel: AVX2, faster with AVX-VNNI or AVX-512
+// VNNI. Without one it has no effect.
 func WithInt8() Option { return func(o *options) { o.int8 = true } }
 
 // WithRetry reads again the lines read less surely than below (their
