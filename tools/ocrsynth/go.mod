@@ -8,7 +8,7 @@ require (
 )
 
 require (
-	github.com/bornholm/indecis v0.16.0 // indirect
+	github.com/bornholm/indecis v0.16.1 // indirect
 	golang.org/x/sys v0.49.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 )
