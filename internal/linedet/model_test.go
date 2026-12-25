@@ -103,6 +103,10 @@ func TestForwardReusesBuffers(t *testing.T) {
 		if got, all := size(&fresh), size(&kept); got*4 > all {
 			t.Errorf("%dx%d: %d values held, %d with training", H, W, got, all)
 		}
+		// A used tape holds no more than its largest page needs.
+		if got := size(&reused); H == 256 && got*4 > size(&kept) {
+			t.Errorf("%dx%d: %d values held on a used tape", H, W, got)
+		}
 	}
 	// A tape goes from reading to training and back.
 	ink := make([]float32, 64*64)
