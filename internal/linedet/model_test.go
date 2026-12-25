@@ -110,7 +110,29 @@ func TestForwardReusesBuffers(t *testing.T) {
 	}
 	// A tape goes from reading to training and back.
 	ink := make([]float32, 64*64)
-	want := slices.Clone(m.Forward(&reused, ink, 64, 64, true).V)
+	for i := range ink {
+		ink[i] = r.Float32()
+	}
+	train := func(tp *Tape) ([]float32, *Grads) {
+		out := m.Forward(tp, ink, 64, 64, true)
+		dOut := make([]float32, len(out.V))
+		for i := range dOut {
+			dOut[i] = float32(i%5) - 2
+		}
+		g := m.NewGrads()
+		m.Backward(tp, out, dOut, g)
+		return slices.Clone(out.V), g
+	}
+	want, wantG := train(new(Tape))
+	got, gotG := train(&reused)
+	if !slices.Equal(got, want) {
+		t.Error("other maps when training after a page")
+	}
+	for i, p := range m.Params() {
+		if !slices.Equal(gotG.of(p), wantG.of(p)) {
+			t.Errorf("parameter %d: other gradient when training after a page", i)
+		}
+	}
 	if got := m.Forward(&reused, ink, 64, 64, false); !slices.Equal(got.V, want) {
 		t.Error("other maps after a training pass")
 	}

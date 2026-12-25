@@ -141,7 +141,7 @@ func (d *Detector) detect(in detInput) []Box {
 	if t == nil {
 		t = new(linedet.Tape)
 	}
-	defer d.tapes.Put(t)
+	defer d.tapes.Put(t) // once decode has read the maps, which are the tape's
 	out := d.m.Forward(t, in.ink, in.H, in.W, false)
 	return mergeFragments(d.decode(out.V, out.S.H, out.S.W))
 }

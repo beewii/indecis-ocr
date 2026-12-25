@@ -10,8 +10,8 @@ import (
 // records each operation on a tape with its backward step; Backward runs
 // the tape in reverse. Training keeps every map for Backward, and the i-th
 // operation of a page gets the i-th buffer of the previous one. A page that
-// is only read gives the buffer of a map to a later operation as soon as
-// nothing else reads the map.
+// is only read gives the buffer of a map to a later operation of the same
+// page as soon as nothing else reads the map.
 
 // Tensor is a feature map and, during Backward, its gradient.
 type Tensor struct {
@@ -37,6 +37,7 @@ func (t *Tape) reset(train bool) {
 	// The values of the last pass, whose output its caller is done with.
 	t.train = false
 	if train {
+		// No tape does both but in a test: training does not look here.
 		t.spare = nil
 	} else {
 		t.free(t.pool...)

@@ -229,8 +229,8 @@ func (m *Model) Dense(g *Grads) []optim.Dense {
 // core logits, and the raw distances to the top and the bottom of the line
 // (see Dist). With train,
 // the tape keeps what Backward needs.
-// Without train, the maps belong to the tape, and its next pass lets go of
-// them.
+// Without train, the maps belong to the tape: read them, or copy them, before
+// its next pass, which takes their values back.
 func (m *Model) Forward(t *Tape, ink []float32, H, W int, train bool) *Tensor {
 	if H%Multiple != 0 || W%Multiple != 0 {
 		panic("linedet: page sides must be multiples of 32")
