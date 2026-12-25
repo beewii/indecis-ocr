@@ -3,6 +3,7 @@ package linedet
 import (
 	"math"
 	"math/rand"
+	"slices"
 	"testing"
 )
 
@@ -68,4 +69,45 @@ func TestBaseSize(t *testing.T) {
 		t.Fatalf("%d parameters", n)
 	}
 	t.Logf("%d parameters", n)
+}
+
+// TestForwardReusesBuffers checks that a pass without training gives the maps
+// of one that keeps every step, whatever the tape did before, in less memory.
+func TestForwardReusesBuffers(t *testing.T) {
+	m := New(Base(), 1)
+	r := rand.New(rand.NewSource(2))
+	size := func(tp *Tape) (n int) {
+		for _, x := range tp.pool {
+			n += cap(x.V)
+		}
+		for _, b := range tp.spare {
+			n += cap(b)
+		}
+		return n
+	}
+	var reused Tape
+	for _, s := range [][2]int{{96, 64}, {256, 192}, {64, 128}, {256, 192}} {
+		H, W := s[0], s[1]
+		ink := make([]float32, H*W)
+		for i := range ink {
+			ink[i] = r.Float32()
+		}
+		var kept, fresh Tape
+		want := m.Forward(&kept, ink, H, W, true)
+		if got := m.Forward(&fresh, ink, H, W, false); got.S != want.S || !slices.Equal(got.V, want.V) {
+			t.Errorf("%dx%d: other maps on a new tape", H, W)
+		}
+		if got := m.Forward(&reused, ink, H, W, false); got.S != want.S || !slices.Equal(got.V, want.V) {
+			t.Errorf("%dx%d: other maps on a used tape", H, W)
+		}
+		if got, all := size(&fresh), size(&kept); got*4 > all {
+			t.Errorf("%dx%d: %d values held, %d with training", H, W, got, all)
+		}
+	}
+	// A tape goes from reading to training and back.
+	ink := make([]float32, 64*64)
+	want := slices.Clone(m.Forward(&reused, ink, 64, 64, true).V)
+	if got := m.Forward(&reused, ink, 64, 64, false); !slices.Equal(got.V, want) {
+		t.Error("other maps after a training pass")
+	}
 }

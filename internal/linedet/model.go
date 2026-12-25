@@ -238,35 +238,49 @@ func (m *Model) Forward(t *Tape, ink []float32, H, W int, train bool) *Tensor {
 	x := t.tensor(convnet.Shape{H: H, W: W, C: 1})
 	copy(x.V, ink[:H*W])
 
-	stem := t.hs(t.conv(x, m.p("stem.weight"), m.p("stem.bias"), 3, 2, 1, false))
-	lat0 := t.s2d(t.hs(t.pw(stem, m.p("stem_lat.weight"), m.p("stem_lat.bias"))))
+	// Each step lets go of what no later one reads.
+	pw := func(x *Tensor, name string) *Tensor { return t.pw(x, m.p(name+".weight"), m.p(name+".bias")) }
+	dw := func(x *Tensor, name string, k, stride int) *Tensor {
+		return t.dw(x, m.p(name+".weight"), m.p(name+".bias"), k, stride)
+	}
+	last := func(y, x *Tensor) *Tensor {
+		t.free(x)
+		return y
+	}
+
+	stem := last(t.hs(t.conv(x, m.p("stem.weight"), m.p("stem.bias"), 3, 2, 1, false)), x)
+	lat0 := t.hs(pw(stem, "stem_lat"))
+	lat0 = last(t.s2d(lat0), lat0)
 
 	h := stem
 	var lats []*Tensor
 	for i, s := range c.Stages {
 		p := fmt.Sprintf("stages.%d.", i)
-		h = t.hs(t.dw(h, m.p(p+"down.dw.weight"), m.p(p+"down.dw.bias"), s.K, 2))
-		h = t.hs(t.pw(h, m.p(p+"down.pw.weight"), m.p(p+"down.pw.bias")))
+		h = last(t.hs(dw(h, p+"down.dw", s.K, 2)), h)
+		h = last(t.hs(pw(h, p+"down.pw")), h)
 		for j := range s.Blocks {
 			q := fmt.Sprintf("%sblocks.%d.", p, j)
-			e := t.hs(t.pw(h, m.p(q+"expand.weight"), m.p(q+"expand.bias")))
-			e = t.hs(t.dw(e, m.p(q+"dw.weight"), m.p(q+"dw.bias"), s.K, 1))
-			h = t.add(h, t.pw(e, m.p(q+"project.weight"), m.p(q+"project.bias")))
+			e := t.hs(pw(h, q+"expand"))
+			e = last(t.hs(dw(e, q+"dw", s.K, 1)), e)
+			e = last(pw(e, q+"project"), e)
+			h = t.add(h, e)
 		}
-		l := fmt.Sprintf("lat.%d.", i)
-		lats = append(lats, t.hs(t.pw(h, m.p(l+"weight"), m.p(l+"bias"))))
+		lats = append(lats, t.hs(pw(h, fmt.Sprintf("lat.%d", i))))
 	}
+	t.free(h)
 	// Top-down pyramid, down to stride 4.
 	f := lats[len(lats)-1]
 	for i := len(lats) - 2; i >= 0; i-- {
-		f = t.add(lats[i], t.up2(f))
+		f = last(t.up2(f), f)
+		f = t.add(lats[i], f)
 	}
-	f = t.hs(t.dw(f, m.p("smooth.weight"), m.p("smooth.bias"), 3, 1))
-	f = t.concat(f, lat0)
-	f = t.hs(t.pw(f, m.p("head.0.weight"), m.p("head.0.bias")))
-	f = t.hs(t.dw(f, m.p("head.1.weight"), m.p("head.1.bias"), 3, 1))
-	f = t.pw(f, m.p("head.2.weight"), m.p("head.2.bias"))
-	return t.d2s(f)
+	f = last(t.hs(dw(f, "smooth", 3, 1)), f)
+	f = last(t.concat(f, lat0), f)
+	t.free(lat0)
+	f = last(t.hs(pw(f, "head.0")), f)
+	f = last(t.hs(dw(f, "head.1", 3, 1)), f)
+	f = last(pw(f, "head.2"), f)
+	return last(t.d2s(f), f)
 }
 
 // Backward backpropagates dOut, the gradient of the loss with respect to
