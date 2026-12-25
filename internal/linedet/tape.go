@@ -8,8 +8,10 @@ import (
 // The detector is a graph of some forty operations. Rather than a forward
 // and a backward written by hand for each, as linerec does, the forward
 // records each operation on a tape with its backward step; Backward runs
-// the tape in reverse. Buffers are reused from page to page: the i-th
-// operation of a page gets the i-th buffer of the previous one.
+// the tape in reverse. Training keeps every map for Backward, and the i-th
+// operation of a page gets the i-th buffer of the previous one. A page that
+// is only read gives the buffer of a map to a later operation of the same
+// page as soon as nothing else reads the map.
 
 // Tensor is a feature map and, during Backward, its gradient.
 type Tensor struct {
@@ -24,13 +26,22 @@ type Tape struct {
 	used  int
 	cols  [][]float32 // im2col buffers of the dense convolutions
 	ncols int
-	wt    []float32 // a depthwise kernel transposed, see convnet.Depthwise
-	dcol  []float32 // a dense convolution's col gradient
-	train bool      // record the backward steps
+	wt    []float32   // a depthwise kernel transposed, see convnet.Depthwise
+	dcol  []float32   // a dense convolution's col gradient
+	train bool        // record the backward steps
+	spare [][]float32 // the values let go of, when not training
 }
 
 func (t *Tape) reset(train bool) {
 	t.steps = t.steps[:0]
+	// The values of the last pass, whose output its caller is done with.
+	t.train = false
+	if train {
+		// No tape does both but in a test: training does not look here.
+		t.spare = nil
+	} else {
+		t.free(t.pool...)
+	}
 	t.used, t.ncols = 0, 0
 	t.train = train
 }
@@ -42,9 +53,45 @@ func (t *Tape) tensor(s convnet.Shape) *Tensor {
 	x := t.pool[t.used]
 	t.used++
 	x.S = s
-	x.V = grow(x.V, s.Len())
+	if t.train {
+		x.V = grow(x.V, s.Len())
+	} else {
+		x.V = t.take(s.Len())
+	}
 	x.G = x.G[:0]
 	return x
+}
+
+// take returns the smallest spare buffer of n values or more, or a new one.
+func (t *Tape) take(n int) []float32 {
+	best := -1
+	for i, b := range t.spare {
+		if cap(b) >= n && (best < 0 || cap(b) < cap(t.spare[best])) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return make([]float32, n)
+	}
+	b := t.spare[best][:n]
+	last := len(t.spare) - 1
+	t.spare[best], t.spare[last] = t.spare[last], nil
+	t.spare = t.spare[:last]
+	return b
+}
+
+// free lets the values of tensors that no later step reads be used again.
+// Training keeps them for the backward pass.
+func (t *Tape) free(xs ...*Tensor) {
+	if t.train {
+		return
+	}
+	for _, x := range xs {
+		if x.V != nil {
+			t.spare = append(t.spare, x.V)
+			x.V = nil
+		}
+	}
 }
 
 func (t *Tape) col(n int) []float32 {
@@ -134,7 +181,13 @@ func (t *Tape) conv(x *Tensor, w, b *Param, k, stride, pad int, dx bool) *Tensor
 	return y
 }
 
+// hs is the activation of x. Without training it overwrites x, which no
+// other step reads.
 func (t *Tape) hs(x *Tensor) *Tensor {
+	if !t.train {
+		linalg.HardSwish(x.V, x.V)
+		return x
+	}
 	y := t.tensor(x.S)
 	linalg.HardSwish(y.V, x.V)
 	t.record(func(g *Grads) {
@@ -152,7 +205,13 @@ func (t *Tape) hs(x *Tensor) *Tensor {
 	return y
 }
 
+// add is a + b. Without training it overwrites a, and lets go of b.
 func (t *Tape) add(a, b *Tensor) *Tensor {
+	if !t.train {
+		linalg.AddTo(a.V, b.V)
+		t.free(b)
+		return a
+	}
 	y := t.tensor(a.S)
 	copy(y.V, a.V)
 	linalg.AddTo(y.V, b.V)
